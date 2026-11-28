@@ -37,7 +37,11 @@ h2{margin:6px 0;font-size:18px}
 select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:14px;margin:4px 0}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
 .card{background:var(--card);border-radius:10px;overflow:hidden;cursor:pointer}
+.card .th{padding:0;position:relative}
 .card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+.dur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.82);color:#fff;font-size:12px;font-weight:600;font-style:normal;padding:2px 6px;border-radius:4px}
+.dur:empty{display:none}
+.dt{font-style:normal}
 .card div{padding:10px}
 .card b{display:block;font-size:14px;line-height:1.3;margin-bottom:4px}
 .card span{color:var(--mut);font-size:12px}
@@ -59,17 +63,17 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 <div id="layout">
 <aside id="side">
   <button class="nav" data-a="home">🏠 Home feed</button>
-  <button class="nav" data-a="trend">🔥 Trending</button>
   <details open><summary>Subscriptions</summary><div id="subl" class="lst"></div></details>
   <button class="nav" data-a="likes">👍 Liked videos</button>
   <button class="nav" data-a="history">🕘 History</button>
+  <button class="nav" data-a="later">⏱ Watch later</button>
   <details open><summary>Playlists</summary><div id="pll" class="lst"></div></details>
 </aside>
 <main>
   <section id="player">
     <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <div id="ptitle"></div>
-    <div id="acts"><button id="like">👍 Like</button><button id="save">＋ Save</button><button id="share">🔗 Share</button><div id="menu"></div></div>
+    <div id="acts"><button id="like">👍 Like</button><button id="save">＋ Save</button><button id="later">⏱ Later</button><button id="share">🔗 Share</button><div id="menu"></div></div>
   </section>
   <h2 id="vt"></h2>
   <div id="ctl"></div>
@@ -139,19 +143,17 @@ async function render(v,more){
     else if(v.type==="likes"){
       const d=await api("videos",{part:"snippet",myRating:"like",maxResults:24,...pt()});
       add(d.items.map(x=>({id:x.id,title:x.snippet.title,chan:x.snippet.channelTitle})),d.nextPageToken);
-    }else if(v.type==="trend"){
-      if(!more){
-        const R={TR:"Turkey",US:"United States",GB:"United Kingdom",DE:"Germany",FR:"France",ES:"Spain",IT:"Italy",NL:"Netherlands",CA:"Canada",IN:"India",JP:"Japan",BR:"Brazil"};
-        const C={"":"All",10:"Music",20:"Gaming",25:"News",17:"Sports",24:"Entertainment",28:"Science & Tech",27:"Education"};
-        const o=(m,sel)=>Object.keys(m).map(k=>'<option value="'+k+'"'+(k==sel?" selected":"")+'>'+m[k]+'</option>').join("");
-        $("ctl").innerHTML='<select id="rg">'+o(R,v.region)+'</select> <select id="ct">'+o(C,v.cat)+'</select>';
-        $("rg").onchange=$("ct").onchange=()=>{v.region=$("rg").value;v.cat=$("ct").value;ls.set("yt_rg",v.region);render(v,false)};
-      }
-      const d=await api("videos",{part:"snippet",chart:"mostPopular",regionCode:v.region,maxResults:24,...(v.cat?{videoCategoryId:v.cat}:{}),...pt()});
-      add(d.items.map(x=>({id:x.id,title:x.snippet.title,chan:x.snippet.channelTitle})),d.nextPageToken);
+    }else if(v.type==="later"){later();
     }else if(v.type==="search"){
-      const d=await api("search",{part:"snippet",type:"video",maxResults:24,q:v.q,...pt()});
-      add(d.items.map(x=>({id:x.id.videoId,title:x.snippet.title,chan:x.snippet.channelTitle})),d.nextPageToken);
+      const key=v.q.toLowerCase(),sc=jget("yt_sc",{});
+      if(!more&&sc[key]&&Date.now()-sc[key].t<216e5)add(sc[key].items,sc[key].next);
+      else{
+        const d=await api("search",{part:"snippet",type:"video",maxResults:50,q:v.q,...pt()});
+        const items=d.items.map(x=>({id:x.id.videoId,title:x.snippet.title,chan:x.snippet.channelTitle,at:x.snippet.publishedAt}));
+        if(!more){sc[key]={t:Date.now(),items,next:d.nextPageToken||""};
+          Object.keys(sc).sort((a,b)=>sc[b].t-sc[a].t).slice(30).forEach(k=>delete sc[k]);ls.set("yt_sc",JSON.stringify(sc))}
+        add(items,d.nextPageToken);
+      }
     }else if(v.type==="pl"){
       const d=await api("playlistItems",{part:"snippet",playlistId:v.id,maxResults:24,...pt()});
       add(d.items.filter(x=>!hidden(x.snippet)).map(x=>({id:x.snippet.resourceId.videoId,title:x.snippet.title,chan:x.snippet.videoOwnerChannelTitle||""})),d.nextPageToken);
@@ -159,22 +161,53 @@ async function render(v,more){
     if(tok&&!plLoaded)loadPl();
   }catch(e){msg("Problem: "+esc(e.message))}
 }
+const meta=jget("yt_meta",{});
 function card(v){
-  const c=document.createElement("div");c.className="card";
-  c.innerHTML='<img loading="lazy" src="https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg"><div><b>'+esc(v.title)+'</b><span>'+esc((v.tag?v.tag+" ":"")+(v.chan||""))+'</span></div>';
+  const c=document.createElement("div");c.className="card";c.dataset.id=v.id;c.dataset.at=v.at||"";
+  c.innerHTML='<div class="th"><img loading="lazy" src="https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg"><i class="dur"></i></div><div><b>'+esc(v.title)+'</b><span>'+esc((v.tag?v.tag+" ":"")+(v.chan||""))+'<em class="dt"></em></span></div>';
   c.onclick=()=>play(v);return c;
 }
-function add(items,next){
-  pageTok=next||"";msg(items.length||$("grid").children.length?"":"Nothing here.");
+function dur(iso){
+  const m=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso||"");if(!m)return"";
+  const h=+m[1]||0,mi=+m[2]||0,se=+m[3]||0;if(!h&&!mi&&!se)return"LIVE";
+  const z=n=>String(n).padStart(2,"0");return h?h+":"+z(mi)+":"+z(se):mi+":"+z(se);
+}
+function ago(iso){
+  const t=Date.parse(iso);if(!t)return"";const s=(Date.now()-t)/1000;
+  const f=(n,u)=>{n=Math.floor(n);return n+" "+u+(n===1?"":"s")+" ago"};
+  if(s<3600)return f(Math.max(s/60,1),"minute");if(s<86400)return f(s/3600,"hour");
+  if(s<2592000)return f(s/86400,"day");if(s<31536000)return f(s/2592000,"month");return f(s/31536000,"year");
+}
+function paint(){
+  for(const c of $("grid").children){
+    const m=meta[c.dataset.id],p=m?m.p:c.dataset.at,d=c.querySelector(".dur"),e=c.querySelector(".dt");
+    if(m&&d&&!d.textContent)d.textContent=dur(m.d);
+    if(p&&e&&!e.textContent){e.textContent=" · "+ago(p);e.title=new Date(p).toLocaleString()}
+  }
+}
+async function enrich(){
+  paint();
+  if(!tok||Date.now()>tokExp-60000)return;
+  const need=[...$("grid").children].map(c=>c.dataset.id).filter(id=>id&&!meta[id]);
+  for(let i=0;i<need.length;i+=50){
+    try{const d=await api("videos",{part:"contentDetails,snippet",id:need.slice(i,i+50).join(",")});
+      d.items.forEach(v=>meta[v.id]={d:v.contentDetails.duration,p:v.snippet.publishedAt});
+    }catch(e){break}
+  }
+  const k=Object.keys(meta);if(k.length>1500)k.slice(0,k.length-1500).forEach(x=>delete meta[x]);
+  ls.set("yt_meta",JSON.stringify(meta));paint();
+}
+function add(items,next,keep){
+  pageTok=next||"";if(!items.length&&!$("grid").children.length)msg("Nothing here.");else if(!keep)msg("");
   const f=document.createDocumentFragment();items.forEach(v=>f.appendChild(card(v)));$("grid").appendChild(f);
-  $("more").style.display=pageTok?"block":"none";
+  $("more").style.display=pageTok?"block":"none";enrich();
 }
 
 /* ---------- feed, history, sidebar ---------- */
 async function feed(force,passive){
   let d=jget("yt_subs",null);const fresh=d&&Date.now()-d.t<18e5;
   if(passive&&!d){msg('<button class="pri" id="si">Sign in with Google</button>');$("si").onclick=()=>{nav[ni].passive=false;render(nav[ni])};return}
-  if(!passive&&(force||!fresh||!d.trend)){
+  if(!passive&&(force||!fresh||!d.likes)){
     const chans=[];let p="";
     do{const x=await api("subscriptions",{part:"snippet",mine:"true",maxResults:50,order:"alphabetical",...(p?{pageToken:p}:{})});
       chans.push(...x.items.map(i=>({id:i.snippet.resourceId.channelId,title:i.snippet.title,thumb:(i.snippet.thumbnails.default||{}).url||""})));
@@ -187,32 +220,34 @@ async function feed(force,passive){
       }catch(e){}}};
     await Promise.all([w(),w(),w(),w()]);
     items.sort((a,b)=>b.at.localeCompare(a.at));
-    const tr=[];
-    for(const rc of ["US","GB"]){try{const x=await api("videos",{part:"snippet",chart:"mostPopular",regionCode:rc,maxResults:20});tr.push(x.items.map(v=>({id:v.id,title:v.snippet.title,chan:v.snippet.channelTitle,tag:"🔥"})))}catch(e){tr.push([])}}
-    const trend=[];for(let k=0;k<20;k++)for(const a of tr)if(a[k])trend.push(a[k]);
     const likes=[];let lp="";
     try{do{const x=await api("videos",{part:"snippet",myRating:"like",maxResults:50,...(lp?{pageToken:lp}:{})});likes.push(...x.items.map(v=>({id:v.id,title:v.snippet.title,chan:v.snippet.channelTitle,tag:"👍"})));lp=x.nextPageToken||""}while(lp&&likes.length<150)}catch(e){}
-    d={t:Date.now(),chans,items:items.slice(0,60),trend,likes};ls.set("yt_subs",JSON.stringify(d));side();
+    d={t:Date.now(),chans,items:items.slice(0,60),likes};ls.set("yt_subs",JSON.stringify(d));side();
   }
   msg('<button id="ref">↻ Refresh</button>'+(passive&&!fresh?' Saved feed, refresh to update.':''));
   $("ref").onclick=()=>{nav[ni].force=true;nav[ni].passive=false;render(nav[ni])};
-  add(mix(d),"");$("more").style.display="none";
+  add(mix(d),"",1);$("more").style.display="none";
 }
 function mix(d){
   const sh=a=>a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-  const P={s:d.items.slice(),t:(d.trend||[]).slice(0,24),l:sh(d.likes||[]).slice(0,8)};
-  const seen=new Set(),out=[],pat=["s","s","t","s","l","s","t"];
+  const P={s:d.items.slice(),l:sh(d.likes||[]).slice(0,8),w:sh(jget("yt_later",[]).map(x=>({...x,tag:"⏱"}))).slice(0,6)};
+  const seen=new Set(),out=[],pat=["s","s","l","s","w","s","l","w"];
   let g=0;
-  while((P.s.length+P.t.length+P.l.length)&&out.length<70&&g++<500){
+  while((P.s.length+P.l.length+P.w.length)&&out.length<70&&g++<500){
     for(const k of pat){const a=P[k];while(a.length){const v=a.shift();if(!seen.has(v.id)){seen.add(v.id);out.push(v);break}}}
   }
   return out;
+}
+function later(){
+  const h=jget("yt_later",[]);
+  msg(h.length?"Saved with the ⏱ Later button (kept in this browser).":"");
+  add(h,"",1);$("more").style.display="none";
 }
 function hist(){
   const h=jget("yt_hist",[]);
   msg(h.length?'<button id="clr">Clear history</button>':"No history yet.");
   if(h.length)$("clr").onclick=()=>{ls.set("yt_hist","");hist();$("grid").innerHTML=""};
-  add(h,"");$("more").style.display="none";
+  add(h,"",1);$("more").style.display="none";
 }
 function addHist(v){
   const h=jget("yt_hist",[]).filter(x=>x.id!==v.id);
@@ -234,7 +269,7 @@ $("side").onclick=e=>{
   const b=e.target.closest("button");if(!b)return;
   const d=jget("yt_subs",null);
   if(b.dataset.a==="home")show({type:"home",title:"Home"});
-  else if(b.dataset.a==="trend")show({type:"trend",title:"Trending",region:ls.get("yt_rg")||"US",cat:""});
+  else if(b.dataset.a==="later")show({type:"later",title:"Watch later"});
   else if(b.dataset.a==="likes")show({type:"likes",title:"Liked videos"});
   else if(b.dataset.a==="history")show({type:"history",title:"History"});
   else if(b.dataset.c!==undefined){const c=d.chans[b.dataset.c];show({type:"pl",id:"UU"+c.id.slice(2),title:c.title})}
@@ -251,7 +286,7 @@ function setLike(on){$("like").className=on?"on":"";$("like").textContent=on?"�
 async function play(v){
   cur=v;$("player").style.display="block";$("menu").style.display="none";
   $("frame").src="https://www.youtube-nocookie.com/embed/"+v.id+"?autoplay=1&rel=0";
-  $("ptitle").textContent=v.title||"";setLike(false);
+  $("ptitle").textContent=v.title||"";setLike(false);setLater();
   scrollTo({top:0,behavior:"smooth"});
   if(!v.title&&tok){try{const d=await api("videos",{part:"snippet",id:v.id});if(d.items[0]){v.title=d.items[0].snippet.title;v.chan=d.items[0].snippet.channelTitle;if(cur===v)$("ptitle").textContent=v.title}}catch(e){}}
   addHist(v);
@@ -282,6 +317,16 @@ $("menu").onclick=async e=>{
   }else saveTo(plists[b.dataset.i]);
 };
 
+function setLater(){
+  const on=cur&&jget("yt_later",[]).some(x=>x.id===cur.id);
+  $("later").textContent=on?"⏱ In Later ✓":"⏱ Later";$("later").className=on?"on":"";
+}
+$("later").onclick=()=>{
+  if(!cur)return;let h=jget("yt_later",[]);const on=h.some(x=>x.id===cur.id);
+  if(on){h=h.filter(x=>x.id!==cur.id);toast("Removed from Later")}
+  else{h.unshift({id:cur.id,title:cur.title||"Video "+cur.id,chan:cur.chan||""});toast("Saved to Later")}
+  ls.set("yt_later",JSON.stringify(h.slice(0,300)));setLater();
+};
 $("share").onclick=async()=>{
   if(!cur)return;
   const url="https://www.youtube.com/watch?v="+cur.id;
