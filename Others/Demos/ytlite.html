@@ -11,19 +11,17 @@
 *{box-sizing:border-box}
 body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 header{position:sticky;top:0;height:57px;background:var(--bg);padding:10px 12px;display:flex;gap:6px;z-index:6;border-bottom:1px solid var(--card)}
-input{flex:1;min-width:100px;max-width:320px;padding:10px 14px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:15px}
+input{flex:1;min-width:100px;max-width:640px;padding:10px 14px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:15px}
 button{padding:8px 14px;border:0;border-radius:999px;background:var(--card);color:var(--fg);font-weight:600;cursor:pointer;font-size:14px}
 button:disabled{opacity:.35;cursor:default}
 button.on,button.pri{background:var(--acc);color:#fff}
-#layout{display:grid;grid-template-columns:250px 1fr 230px}
+#layout{display:grid;grid-template-columns:250px 1fr}
 body.hide #layout{grid-template-columns:1fr}
-body.hide #side,body.hide #pside{display:none}
-#side,#pside{position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:8px;border-right:1px solid var(--card)}
-#pside{border-right:0;border-left:1px solid var(--card)}
-#plbtn{display:none}
-#side .nav,#pside .nav{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border-radius:8px;padding:7px 8px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#side .nav:hover,#pside .nav:hover{background:var(--card)}
-#side img,#pside img{width:24px;height:24px;border-radius:50%;flex:none}
+body.hide #side{display:none}
+#side{position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:8px;border-right:1px solid var(--card)}
+#side .nav{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border-radius:8px;padding:7px 8px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#side .nav:hover{background:var(--card)}
+#side img{width:24px;height:24px;border-radius:50%;flex:none}
 summary{cursor:pointer;font-weight:700;padding:8px;color:var(--mut);font-size:13px;text-transform:uppercase}
 .lst{overflow-y:auto}
 main{padding:12px;min-width:0}
@@ -43,6 +41,10 @@ main{padding:12px;min-width:0}
 .cm b{font-size:13px}.cm span{color:var(--mut);font-size:12px}
 .cm p{margin:4px 0 0;white-space:pre-wrap;word-break:break-word}
 .cmmsg{color:var(--mut);padding:8px 0}
+#pldrop{display:none;position:fixed;top:52px;right:12px;width:260px;max-height:70vh;overflow-y:auto;background:var(--bg);border:1px solid var(--mut);border-radius:10px;padding:4px;z-index:8}
+#pldrop button{display:block;width:100%;text-align:left;background:none;border-radius:6px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pldrop button:hover{background:var(--card)}
+#subq{width:100%;flex:none;max-width:none;margin:2px 0 6px;padding:7px 12px;font-size:13px}
 #menu{display:none;position:absolute;top:40px;left:90px;background:var(--bg);border:1px solid var(--mut);border-radius:10px;min-width:220px;max-height:260px;overflow-y:auto;z-index:5;padding:4px}
 #menu button{display:block;width:100%;text-align:left;background:none;border-radius:6px;font-weight:500}
 #menu button:hover{background:var(--card)}
@@ -61,7 +63,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 #msg{color:var(--mut);padding:8px 0;line-height:1.6;max-width:560px}
 #more{display:none;margin:18px auto}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:999px;display:none;z-index:9}
-@media(max-width:800px){#layout{grid-template-columns:1fr}#plbtn{display:inline-block}#side,#pside{position:fixed;top:57px;bottom:0;width:270px;height:auto;background:var(--bg);z-index:5}#side{left:0}#pside{right:0;display:none}body.showpl #pside{display:block}}
+@media(max-width:800px){#layout{grid-template-columns:1fr}#side{position:fixed;left:0;top:57px;bottom:0;width:270px;height:auto;background:var(--bg);z-index:5}}
 </style>
 </head>
 <body>
@@ -71,14 +73,14 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
   <button id="fwd" title="Forward" disabled>▶</button>
   <input id="q" placeholder="Search or paste a video link…">
   <button id="go" class="pri">Search</button>
-  <button id="plbtn" title="Playlists">☰ Lists</button>
+  <button id="plbtn" title="Playlists">☰ Playlists ▾</button>
   <button id="acct" title="Settings">⚙</button>
 </header>
 <div id="layout">
 <aside id="side">
   <button class="nav" data-a="home">🏠 Home feed</button>
   <button class="nav" data-a="trend">🔥 Trending UK/US</button>
-  <details open><summary>Subscriptions</summary><div id="subl" class="lst"></div></details>
+  <details open><summary>Subscriptions</summary><input id="subq" placeholder="Search subscriptions…" autocomplete="off"><div id="subl" class="lst"></div></details>
   <button class="nav" data-a="likes">👍 Liked videos</button>
   <button class="nav" data-a="history">🕘 History</button>
   <button class="nav" data-a="later">⏱ Watch later</button>
@@ -101,10 +103,8 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
   <div id="grid"></div>
   <button id="more">Load more</button>
 </main>
-<aside id="pside">
-  <details open><summary>Playlists</summary><div id="pll" class="lst"></div></details>
-</aside>
 </div>
+<div id="pldrop"><div id="pll"></div></div>
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -336,8 +336,8 @@ function addHist(v){
   ls.set("yt_hist",JSON.stringify(h.slice(0,200)));
 }
 function side(){
-  const d=jget("yt_subs",null),ch=d?d.chans:[];
-  $("subl").innerHTML=ch.map((c,i)=>'<button class="nav" data-c="'+i+'"><img loading="lazy" src="'+c.thumb+'">'+esc(c.title)+'</button>').join("")||'<div style="padding:6px 8px;color:var(--mut)">Sign in to load</div>';
+  const d=jget("yt_subs",null),ch=d?d.chans:[],f=$("subq").value.trim().toLowerCase();
+  $("subl").innerHTML=ch.map((c,i)=>[c,i]).filter(x=>!f||x[0].title.toLowerCase().includes(f)).map(x=>'<button class="nav" data-c="'+x[1]+'"><img loading="lazy" src="'+x[0].thumb+'">'+esc(x[0].title)+'</button>').join("")||'<div style="padding:6px 8px;color:var(--mut)">'+(ch.length?"No match":"Sign in to load")+'</div>';
   $("pll").innerHTML=plists.map((p,i)=>'<button class="nav" data-p="'+i+'">☰ '+esc(p.title)+'</button>').join("")||'<div style="padding:6px 8px;color:var(--mut)">None loaded</div>';
 }
 async function loadPl(){
@@ -346,7 +346,7 @@ async function loadPl(){
     plists=d.items.map(p=>({id:p.id,title:p.snippet.title}));ls.set("yt_pl",JSON.stringify(plists));side();
   }catch(e){plLoaded=false}
 }
-$("side").onclick=$("pside").onclick=e=>{
+$("side").onclick=$("pldrop").onclick=e=>{
   const b=e.target.closest("button");if(!b)return;
   const d=jget("yt_subs",null);
   if(b.dataset.a==="home")show({type:"home",title:"Home"});
@@ -356,7 +356,8 @@ $("side").onclick=$("pside").onclick=e=>{
   else if(b.dataset.a==="history")show({type:"history",title:"History"});
   else if(b.dataset.c!==undefined){const c=d.chans[b.dataset.c];show({type:"pl",id:"UU"+c.id.slice(2),title:c.title})}
   else if(b.dataset.p!==undefined){const p=plists[b.dataset.p];show({type:"pl",id:p.id,title:p.title})}
-  if(innerWidth<800)document.body.classList.add("hide","showpl"),document.body.classList.remove("showpl");
+  $("pldrop").style.display="none";
+  if(innerWidth<800)document.body.classList.add("hide");
 };
 
 /* ---------- player, like, save ---------- */
@@ -486,11 +487,13 @@ $("more").onclick=()=>render(nav[ni],true);
 $("acct").onclick=settings;
 document.addEventListener("click",e=>{
   if(!e.target.closest("#menu,#save"))$("menu").style.display="none";
-  if(innerWidth<800&&!e.target.closest("#side,#pside,#burger,#plbtn")){document.body.classList.add("hide");document.body.classList.remove("showpl")}
+  if(!e.target.closest("#pldrop,#plbtn"))$("pldrop").style.display="none";
+  if(innerWidth<800&&!e.target.closest("#side,#burger"))document.body.classList.add("hide");
 });
-window.addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement===$("frame"))$("menu").style.display="none"},0));
-$("burger").onclick=()=>{document.body.classList.remove("showpl");document.body.classList.toggle("hide")};
-$("plbtn").onclick=()=>{document.body.classList.add("hide");document.body.classList.toggle("showpl")};
+window.addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement===$("frame")){$("menu").style.display="none";$("pldrop").style.display="none"}},0));
+$("burger").onclick=()=>document.body.classList.toggle("hide");
+$("plbtn").onclick=()=>{const m=$("pldrop");m.style.display=m.style.display==="block"?"none":"block";if(m.style.display==="block"&&tok&&!plLoaded&&!plists.length)loadPl()};
+$("subq").oninput=side;
 if(innerWidth<800)document.body.classList.add("hide");
 side();
 if(!CID)setup();
