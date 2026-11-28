@@ -63,6 +63,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 <div id="layout">
 <aside id="side">
   <button class="nav" data-a="home">🏠 Home feed</button>
+  <button class="nav" data-a="live">🔴 Live now</button>
   <details open><summary>Subscriptions</summary><div id="subl" class="lst"></div></details>
   <button class="nav" data-a="likes">👍 Liked videos</button>
   <button class="nav" data-a="history">🕘 History</button>
@@ -144,6 +145,7 @@ async function render(v,more){
       const d=await api("videos",{part:"snippet",myRating:"like",maxResults:24,...pt()});
       add(d.items.map(x=>({id:x.id,title:x.snippet.title,chan:x.snippet.channelTitle})),d.nextPageToken);
     }else if(v.type==="later"){later();
+    }else if(v.type==="live"){await live(v.fresh);v.fresh=false
     }else if(v.type==="search"){
       const key=v.q.toLowerCase(),sc=jget("yt_sc",{});
       if(!more&&sc[key]&&Date.now()-sc[key].t<216e5)add(sc[key].items,sc[key].next);
@@ -169,7 +171,7 @@ function card(v){
 }
 function dur(iso){
   const m=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso||"");if(!m)return"";
-  const h=+m[1]||0,mi=+m[2]||0,se=+m[3]||0;if(!h&&!mi&&!se)return"LIVE";
+  const h=+m[1]||0,mi=+m[2]||0,se=+m[3]||0;if(!h&&!mi&&!se)return"";
   const z=n=>String(n).padStart(2,"0");return h?h+":"+z(mi)+":"+z(se):mi+":"+z(se);
 }
 function ago(iso){
@@ -180,18 +182,22 @@ function ago(iso){
 }
 function paint(){
   for(const c of $("grid").children){
-    const m=meta[c.dataset.id],p=m?m.p:c.dataset.at,d=c.querySelector(".dur"),e=c.querySelector(".dt");
-    if(m&&d&&!d.textContent)d.textContent=dur(m.d);
-    if(p&&e&&!e.textContent){e.textContent=" · "+ago(p);e.title=new Date(p).toLocaleString()}
+    const m=meta[c.dataset.id],d=c.querySelector(".dur"),e=c.querySelector(".dt"),p=m?m.p:c.dataset.at;
+    if(m&&d){d.textContent=m.b==="live"?"🔴 LIVE":m.b==="upcoming"?"Upcoming":dur(m.d);d.style.background=m.b==="live"?"#e5322d":""}
+    if(!e)continue;
+    if(m&&m.b==="upcoming"&&m.s){e.textContent=" · Starts "+new Date(m.s).toLocaleString([],{dateStyle:"medium",timeStyle:"short"});e.title=""}
+    else if(p){e.textContent=" · "+(m&&m.b==="live"&&m.s?"Started "+ago(m.s):ago(p));e.title=new Date(p).toLocaleString()}
   }
 }
 async function enrich(){
   paint();
   if(!tok||Date.now()>tokExp-60000)return;
-  const need=[...$("grid").children].map(c=>c.dataset.id).filter(id=>id&&!meta[id]);
+  const stale=m=>!m||m.b===undefined||(m.b!=="none"&&Date.now()-(m.t||0)>6e5);
+  const need=[...$("grid").children].map(c=>c.dataset.id).filter(id=>id&&stale(meta[id]));
   for(let i=0;i<need.length;i+=50){
-    try{const d=await api("videos",{part:"contentDetails,snippet",id:need.slice(i,i+50).join(",")});
-      d.items.forEach(v=>meta[v.id]={d:v.contentDetails.duration,p:v.snippet.publishedAt});
+    try{const d=await api("videos",{part:"contentDetails,snippet,liveStreamingDetails",id:need.slice(i,i+50).join(",")});
+      d.items.forEach(v=>{const l=v.liveStreamingDetails||{};
+        meta[v.id]={d:v.contentDetails.duration,p:v.snippet.publishedAt,b:v.snippet.liveBroadcastContent||"none",s:l.actualStartTime||l.scheduledStartTime||"",t:Date.now()}});
     }catch(e){break}
   }
   const k=Object.keys(meta);if(k.length>1500)k.slice(0,k.length-1500).forEach(x=>delete meta[x]);
@@ -204,39 +210,99 @@ function add(items,next,keep){
 }
 
 /* ---------- feed, history, sidebar ---------- */
+async function syncLikes(){
+  let L=jget("yt_likes",[]);const known=new Set(L.map(x=>x.id)),fresh=[];let p="",stop=false,pages=0;
+  try{
+    do{const x=await api("videos",{part:"snippet",myRating:"like",maxResults:50,...(p?{pageToken:p}:{})});
+      for(const v of x.items){if(known.has(v.id)){stop=true;break}fresh.push({id:v.id,title:v.snippet.title,chan:v.snippet.channelTitle,cid:v.snippet.channelId})}
+      p=x.nextPageToken||"";pages++;
+    }while(p&&!stop&&fresh.length+L.length<1500&&pages<30);
+  }catch(e){}
+  L=[...fresh,...L].slice(0,1500);ls.set("yt_likes",JSON.stringify(L));return L;
+}
+async function discover(L,subIds){
+  const c=jget("yt_disc",null);
+  if(c&&Date.now()-c.t<216e5)return;
+  const cnt={};L.forEach(v=>{if(v.cid&&!subIds.has(v.cid))cnt[v.cid]=(cnt[v.cid]||0)+1});
+  const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]).slice(0,20),items=[];
+  await Promise.all(top.map(async cid=>{
+    try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+cid.slice(2),maxResults:15});
+      for(const v of x.items){const s=v.snippet;if(hidden(s))continue;items.push({id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||"",at:s.publishedAt,tag:"✨",w:cnt[cid]})}
+    }catch(e){}
+  }));
+  ls.set("yt_disc",JSON.stringify({t:Date.now(),items}));
+}
 async function feed(force,passive){
   let d=jget("yt_subs",null);const fresh=d&&Date.now()-d.t<18e5;
   if(passive&&!d){msg('<button class="pri" id="si">Sign in with Google</button>');$("si").onclick=()=>{nav[ni].passive=false;render(nav[ni])};return}
-  if(!passive&&(force||!fresh||!d.likes)){
+  if(!passive&&(force||!fresh||!d.older)){
     const chans=[];let p="";
     do{const x=await api("subscriptions",{part:"snippet",mine:"true",maxResults:50,order:"alphabetical",...(p?{pageToken:p}:{})});
       chans.push(...x.items.map(i=>({id:i.snippet.resourceId.channelId,title:i.snippet.title,thumb:(i.snippet.thumbnails.default||{}).url||""})));
       p=x.nextPageToken||"";
     }while(p&&chans.length<200);
-    const items=[];let i=0;
+    const items=[],older=[],cutoff=Date.now()-365*864e5;let i=0;
     const w=async()=>{while(i<chans.length){const c=chans[i++];
-      try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+c.id.slice(2),maxResults:3});
-        for(const v of x.items){const s=v.snippet;if(hidden(s))continue;items.push({id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||c.title,at:s.publishedAt})}
+      try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+c.id.slice(2),maxResults:20});
+        x.items.forEach((v,k)=>{const s=v.snippet;if(hidden(s))return;
+          const o={id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||c.title,at:s.publishedAt,cid:c.id};
+          if(k<3)items.push(o);else if(Date.parse(s.publishedAt)>cutoff)older.push(o)});
       }catch(e){}}};
     await Promise.all([w(),w(),w(),w()]);
     items.sort((a,b)=>b.at.localeCompare(a.at));
-    const likes=[];let lp="";
-    try{do{const x=await api("videos",{part:"snippet",myRating:"like",maxResults:50,...(lp?{pageToken:lp}:{})});likes.push(...x.items.map(v=>({id:v.id,title:v.snippet.title,chan:v.snippet.channelTitle,tag:"👍"})));lp=x.nextPageToken||""}while(lp&&likes.length<150)}catch(e){}
-    d={t:Date.now(),chans,items:items.slice(0,60),likes};ls.set("yt_subs",JSON.stringify(d));side();
+    const L=await syncLikes(),lc={};
+    L.forEach(v=>{if(v.cid)lc[v.cid]=(lc[v.cid]||0)+1});
+    older.forEach(o=>o.w=1+(lc[o.cid]||0));
+    await discover(L,new Set(chans.map(c=>c.id)));
+    d={t:Date.now(),chans,items:items.slice(0,60),older:wpick(older,400),ids:items.map(o=>o.id),idsAt:Date.now()};
+    ls.set("yt_subs",JSON.stringify(d));side();
   }
   msg('<button id="ref">↻ Refresh</button>'+(passive&&!fresh?' Saved feed, refresh to update.':''));
   $("ref").onclick=()=>{nav[ni].force=true;nav[ni].passive=false;render(nav[ni])};
   add(mix(d),"",1);$("more").style.display="none";
 }
+const wpick=(a,n)=>a.map(x=>[Math.pow(Math.random(),1/(x.w||1)),x]).sort((p,q)=>q[0]-p[0]).slice(0,n).map(x=>x[1]);
 function mix(d){
-  const sh=a=>a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-  const P={s:d.items.slice(),l:sh(d.likes||[]).slice(0,8),w:sh(jget("yt_later",[]).map(x=>({...x,tag:"⏱"}))).slice(0,6)};
-  const seen=new Set(),out=[],pat=["s","s","l","s","w","s","l","w"];
+  const played=new Set(jget("yt_hist",[]).map(x=>x.id)),fr=a=>a.filter(v=>!played.has(v.id));
+  const L=jget("yt_likes",[]),D=(jget("yt_disc",null)||{items:[]}).items;
+  const P={
+    s:d.items.map(v=>[Date.parse(v.at)+Math.random()*1.5*864e5,v]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]).slice(0,50),
+    o:wpick(fr(d.older||[]),16),
+    d:wpick(fr(D),14),
+    l:wpick(L.map(v=>({...v,tag:"👍"})),8),
+    w:wpick(jget("yt_later",[]).map(x=>({...x,tag:"⏱"})),6)
+  };
+  const seen=new Set(),out=[],pat=["s","s","o","s","d","l","s","o","d","w"];
   let g=0;
-  while((P.s.length+P.l.length+P.w.length)&&out.length<70&&g++<500){
+  while((P.s.length+P.o.length+P.d.length+P.l.length+P.w.length)&&out.length<80&&g++<500){
     for(const k of pat){const a=P[k];while(a.length){const v=a.shift();if(!seen.has(v.id)){seen.add(v.id);out.push(v);break}}}
   }
   return out;
+}
+async function live(fresh){
+  const d=jget("yt_subs",null);
+  if(!d){msg("Open Home and sign in first.");return}
+  if(fresh||!d.ids){
+    const ids=[];let i=0;
+    const w=async()=>{while(i<d.chans.length){const c=d.chans[i++];
+      try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+c.id.slice(2),maxResults:3});
+        x.items.forEach(v=>{if(!hidden(v.snippet))ids.push(v.snippet.resourceId.videoId)})}catch(e){}}};
+    await Promise.all([w(),w(),w(),w()]);
+    d.ids=ids;d.idsAt=Date.now();ls.set("yt_subs",JSON.stringify(d));
+  }
+  const found=[];
+  for(let i=0;i<d.ids.length;i+=50){
+    const x=await api("videos",{part:"snippet,liveStreamingDetails,contentDetails",id:d.ids.slice(i,i+50).join(",")});
+    x.items.forEach(v=>{const b=v.snippet.liveBroadcastContent||"none",l=v.liveStreamingDetails||{},st=l.actualStartTime||l.scheduledStartTime||"";
+      meta[v.id]={d:v.contentDetails.duration,p:v.snippet.publishedAt,b,s:st,t:Date.now()};
+      if(b==="live"||b==="upcoming")found.push({id:v.id,title:v.snippet.title,chan:v.snippet.channelTitle,at:v.snippet.publishedAt,b,s:st})});
+  }
+  ls.set("yt_meta",JSON.stringify(meta));
+  found.sort((a,b)=>(a.b==="live"?0:1)-(b.b==="live"?0:1)||a.s.localeCompare(b.s));
+  add(found,"",1);$("more").style.display="none";
+  const cost=d.chans.length+Math.ceil(d.ids.length/50);
+  msg('<button id="lf">🔄 Check fresh (~'+cost+' units)</button> '+(found.length?found.length+" live or upcoming. ":"No live or upcoming streams found. ")+"Based on subscriptions read "+ago(new Date(d.idsAt||d.t).toISOString())+".");
+  $("lf").onclick=()=>{nav[ni].fresh=true;render(nav[ni])};
 }
 function later(){
   const h=jget("yt_later",[]);
@@ -269,6 +335,7 @@ $("side").onclick=e=>{
   const b=e.target.closest("button");if(!b)return;
   const d=jget("yt_subs",null);
   if(b.dataset.a==="home")show({type:"home",title:"Home"});
+  else if(b.dataset.a==="live")show({type:"live",title:"Live & upcoming"});
   else if(b.dataset.a==="later")show({type:"later",title:"Watch later"});
   else if(b.dataset.a==="likes")show({type:"likes",title:"Liked videos"});
   else if(b.dataset.a==="history")show({type:"history",title:"History"});
@@ -292,9 +359,14 @@ async function play(v){
   addHist(v);
   if(tok){try{const d=await api("videos/getRating",{id:v.id});if(cur===v)setLike(d.items[0]&&d.items[0].rating==="like")}catch(e){}}
 }
+function updLikes(was){
+  const L=jget("yt_likes",[]).filter(x=>x.id!==cur.id);
+  if(!was)L.unshift({id:cur.id,title:cur.title||"Video "+cur.id,chan:cur.chan||"",cid:""});
+  ls.set("yt_likes",JSON.stringify(L));
+}
 $("like").onclick=async()=>{
   if(!cur)return;const on=$("like").classList.contains("on");
-  try{await api("videos/rate",{id:cur.id,rating:on?"none":"like"},"POST");setLike(!on);toast(on?"Like removed":"Liked")}
+  try{await api("videos/rate",{id:cur.id,rating:on?"none":"like"},"POST");setLike(!on);updLikes(on);toast(on?"Like removed":"Liked")}
   catch(e){toast("Error: "+e.message)}
 };
 $("save").onclick=async()=>{
