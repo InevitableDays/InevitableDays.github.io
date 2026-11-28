@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lite Tube</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+:root{--bg:#fff;--fg:#111;--card:#f3f3f5;--mut:#666;--acc:#e5322d}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f12;--fg:#eee;--card:#1b1b20;--mut:#999}}
+*{box-sizing:border-box}
+body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;height:57px;background:var(--bg);padding:10px 12px;display:flex;gap:6px;z-index:6;border-bottom:1px solid var(--card)}
+input{flex:1;min-width:100px;padding:10px 14px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:15px}
+button{padding:8px 14px;border:0;border-radius:999px;background:var(--card);color:var(--fg);font-weight:600;cursor:pointer;font-size:14px}
+button:disabled{opacity:.35;cursor:default}
+button.on,button.pri{background:var(--acc);color:#fff}
+#layout{display:grid;grid-template-columns:250px 1fr}
+body.hide #layout{grid-template-columns:1fr}
+body.hide #side{display:none}
+#side{position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:8px;border-right:1px solid var(--card)}
+#side .nav{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border-radius:8px;padding:7px 8px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#side .nav:hover{background:var(--card)}
+#side img{width:24px;height:24px;border-radius:50%;flex:none}
+summary{cursor:pointer;font-weight:700;padding:8px;color:var(--mut);font-size:13px;text-transform:uppercase}
+.lst{max-height:34vh;overflow-y:auto}
+main{padding:12px;min-width:0}
+#player{display:none;margin-bottom:16px;max-width:1000px}
+.frame{position:relative;padding-top:56.25%;background:#000;border-radius:12px;overflow:hidden}
+.frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#ptitle{margin:10px 0 6px;font-weight:600}
+#acts{display:flex;gap:8px;position:relative}
+#menu{display:none;position:absolute;top:40px;left:90px;background:var(--bg);border:1px solid var(--mut);border-radius:10px;min-width:220px;max-height:260px;overflow-y:auto;z-index:5;padding:4px}
+#menu button{display:block;width:100%;text-align:left;background:none;border-radius:6px;font-weight:500}
+#menu button:hover{background:var(--card)}
+h2{margin:6px 0;font-size:18px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.card{background:var(--card);border-radius:10px;overflow:hidden;cursor:pointer}
+.card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+.card div{padding:10px}
+.card b{display:block;font-size:14px;line-height:1.3;margin-bottom:4px}
+.card span{color:var(--mut);font-size:12px}
+#msg{color:var(--mut);padding:8px 0;line-height:1.6;max-width:560px}
+#more{display:none;margin:18px auto}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:999px;display:none;z-index:9}
+@media(max-width:800px){#layout{grid-template-columns:1fr}#side{position:fixed;left:0;top:57px;bottom:0;width:270px;height:auto;background:var(--bg);z-index:5}}
+</style>
+</head>
+<body>
+<header>
+  <button id="burger" title="Menu">☰</button>
+  <button id="back" title="Back" disabled>◀</button>
+  <button id="fwd" title="Forward" disabled>▶</button>
+  <input id="q" placeholder="Search or paste a video link…">
+  <button id="go" class="pri">Search</button>
+  <button id="acct" title="Settings">⚙</button>
+</header>
+<div id="layout">
+<aside id="side">
+  <button class="nav" data-a="home">🏠 Home feed</button>
+  <details open><summary>Subscriptions</summary><div id="subl" class="lst"></div></details>
+  <button class="nav" data-a="likes">👍 Liked videos</button>
+  <button class="nav" data-a="history">🕘 History</button>
+  <details open><summary>Playlists</summary><div id="pll" class="lst"></div></details>
+</aside>
+<main>
+  <section id="player">
+    <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <div id="ptitle"></div>
+    <div id="acts"><button id="like">👍 Like</button><button id="save">＋ Save</button><div id="menu"></div></div>
+  </section>
+  <h2 id="vt"></h2>
+  <div id="msg"></div>
+  <div id="grid"></div>
+  <button id="more">Load more</button>
+</main>
+</div>
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const API="https://www.googleapis.com/youtube/v3/";
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+const jget=(k,d)=>{try{return JSON.parse(ls.get(k))||d}catch(e){return d}};
+let CID=ls.get("yt_cid")||"",tok="",tokExp=0,nav=[],ni=-1,pageTok="",cur=null,plists=jget("yt_pl",[]),plLoaded=false;
+
+const esc=s=>{const d=document.createElement("div");d.textContent=s;return d.innerHTML};
+const msg=h=>{$("msg").innerHTML=h};
+function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",2500)}
+
+function setup(){
+  msg('<b>One-time setup:</b> click ⚙ and paste your Google OAuth Client ID. (Create it in Google Cloud Console → Credentials → OAuth client ID → Web application, with <code>'+esc(location.origin)+'</code> as an authorized JavaScript origin.)');
+}
+function settings(){
+  const c=prompt("Google OAuth Client ID (OK keeps it; type SIGNOUT to sign out and clear saved data):",CID);
+  if(c===null)return;
+  if(c==="SIGNOUT"){tok="";tokExp=0;["yt_subs","yt_pl"].forEach(k=>ls.set(k,""));plists=[];plLoaded=false;side();msg("Signed out.");return}
+  if(c.trim()){CID=c.trim();ls.set("yt_cid",CID)}
+  render(nav[ni]||{type:"home",title:"Subscriptions"});
+}
+function getToken(){
+  return new Promise((res,rej)=>{
+    if(tok&&Date.now()<tokExp-60000)return res(tok);
+    if(!CID){setup();return rej(new Error("No Client ID set (click ⚙)"))}
+    if(!window.google||!google.accounts)return rej(new Error("Google script still loading, try again"));
+    google.accounts.oauth2.initTokenClient({
+      client_id:CID,scope:"https://www.googleapis.com/auth/youtube",
+      callback:r=>{if(r.error)return rej(new Error(r.error));tok=r.access_token;tokExp=Date.now()+r.expires_in*1000;res(tok)},
+      error_callback:e=>rej(new Error(e.type||"sign-in cancelled"))
+    }).requestAccessToken();
+  });
+}
+async function api(path,params={},method="GET",body){
+  const t=await getToken();
+  const r=await fetch(API+path+"?"+new URLSearchParams(params),{method,headers:Object.assign({Authorization:"Bearer "+t},body?{"Content-Type":"application/json"}:{}),body:body?JSON.stringify(body):undefined});
+  if(r.status===204)return{};
+  const d=await r.json().catch(()=>({}));
+  if(d.error)throw new Error(d.error.message);
+  return d;
+}
+
+/* ---------- navigation ---------- */
+function show(v){nav=nav.slice(0,ni+1);nav.push(v);ni=nav.length-1;upd();render(v,false)}
+function step(d){const n=ni+d;if(n<0||n>=nav.length)return;ni=n;upd();render(nav[ni],false)}
+function upd(){$("back").disabled=ni<=0;$("fwd").disabled=ni>=nav.length-1}
+const pt=()=>pageTok?{pageToken:pageTok}:{};
+const hidden=x=>x.title==="Private video"||x.title==="Deleted video";
+
+async function render(v,more){
+  if(!more){$("grid").innerHTML="";$("more").style.display="none";pageTok=""}
+  $("vt").textContent=v.title||"";
+  if(!CID){setup();return}
+  msg("Loading…");
+  try{
+    if(v.type==="home"){await feed(v.force,v.passive);v.force=false}
+    else if(v.type==="history")hist();
+    else if(v.type==="likes"){
+      const d=await api("videos",{part:"snippet",myRating:"like",maxResults:24,...pt()});
+      add(d.items.map(x=>({id:x.id,title:x.snippet.title,chan:x.snippet.channelTitle})),d.nextPageToken);
+    }else if(v.type==="search"){
+      const d=await api("search",{part:"snippet",type:"video",maxResults:24,q:v.q,...pt()});
+      add(d.items.map(x=>({id:x.id.videoId,title:x.snippet.title,chan:x.snippet.channelTitle})),d.nextPageToken);
+    }else if(v.type==="pl"){
+      const d=await api("playlistItems",{part:"snippet",playlistId:v.id,maxResults:24,...pt()});
+      add(d.items.filter(x=>!hidden(x.snippet)).map(x=>({id:x.snippet.resourceId.videoId,title:x.snippet.title,chan:x.snippet.videoOwnerChannelTitle||""})),d.nextPageToken);
+    }
+    if(tok&&!plLoaded)loadPl();
+  }catch(e){msg("Problem: "+esc(e.message))}
+}
+function card(v){
+  const c=document.createElement("div");c.className="card";
+  c.innerHTML='<img loading="lazy" src="https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg"><div><b>'+esc(v.title)+'</b><span>'+esc(v.chan||"")+'</span></div>';
+  c.onclick=()=>play(v);return c;
+}
+function add(items,next){
+  pageTok=next||"";msg(items.length||$("grid").children.length?"":"Nothing here.");
+  const f=document.createDocumentFragment();items.forEach(v=>f.appendChild(card(v)));$("grid").appendChild(f);
+  $("more").style.display=pageTok?"block":"none";
+}
+
+/* ---------- feed, history, sidebar ---------- */
+async function feed(force,passive){
+  let d=jget("yt_subs",null);const fresh=d&&Date.now()-d.t<18e5;
+  if(passive&&!d){msg('<button class="pri" id="si">Sign in with Google</button>');$("si").onclick=()=>{nav[ni].passive=false;render(nav[ni])};return}
+  if(!passive&&(force||!fresh)){
+    const chans=[];let p="";
+    do{const x=await api("subscriptions",{part:"snippet",mine:"true",maxResults:50,order:"alphabetical",...(p?{pageToken:p}:{})});
+      chans.push(...x.items.map(i=>({id:i.snippet.resourceId.channelId,title:i.snippet.title,thumb:(i.snippet.thumbnails.default||{}).url||""})));
+      p=x.nextPageToken||"";
+    }while(p&&chans.length<200);
+    const items=[];let i=0;
+    const w=async()=>{while(i<chans.length){const c=chans[i++];
+      try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+c.id.slice(2),maxResults:3});
+        for(const v of x.items){const s=v.snippet;if(hidden(s))continue;items.push({id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||c.title,at:s.publishedAt})}
+      }catch(e){}}};
+    await Promise.all([w(),w(),w(),w()]);
+    items.sort((a,b)=>b.at.localeCompare(a.at));
+    d={t:Date.now(),chans,items:items.slice(0,60)};ls.set("yt_subs",JSON.stringify(d));side();
+  }
+  msg('<button id="ref">↻ Refresh</button>'+(passive&&!fresh?' Saved feed, refresh to update.':''));
+  $("ref").onclick=()=>{nav[ni].force=true;nav[ni].passive=false;render(nav[ni])};
+  add(d.items,"");$("more").style.display="none";
+}
+function hist(){
+  const h=jget("yt_hist",[]);
+  msg(h.length?'<button id="clr">Clear history</button>':"No history yet.");
+  if(h.length)$("clr").onclick=()=>{ls.set("yt_hist","");hist();$("grid").innerHTML=""};
+  add(h,"");$("more").style.display="none";
+}
+function addHist(v){
+  const h=jget("yt_hist",[]).filter(x=>x.id!==v.id);
+  h.unshift({id:v.id,title:v.title||"Video "+v.id,chan:v.chan||""});
+  ls.set("yt_hist",JSON.stringify(h.slice(0,200)));
+}
+function side(){
+  const d=jget("yt_subs",null),ch=d?d.chans:[];
+  $("subl").innerHTML=ch.map((c,i)=>'<button class="nav" data-c="'+i+'"><img loading="lazy" src="'+c.thumb+'">'+esc(c.title)+'</button>').join("")||'<div style="padding:6px 8px;color:var(--mut)">Sign in to load</div>';
+  $("pll").innerHTML=plists.map((p,i)=>'<button class="nav" data-p="'+i+'">☰ '+esc(p.title)+'</button>').join("")||'<div style="padding:6px 8px;color:var(--mut)">None loaded</div>';
+}
+async function loadPl(){
+  plLoaded=true;
+  try{const d=await api("playlists",{part:"snippet",mine:"true",maxResults:50});
+    plists=d.items.map(p=>({id:p.id,title:p.snippet.title}));ls.set("yt_pl",JSON.stringify(plists));side();
+  }catch(e){plLoaded=false}
+}
+$("side").onclick=e=>{
+  const b=e.target.closest("button");if(!b)return;
+  const d=jget("yt_subs",null);
+  if(b.dataset.a==="home")show({type:"home",title:"Subscriptions"});
+  else if(b.dataset.a==="likes")show({type:"likes",title:"Liked videos"});
+  else if(b.dataset.a==="history")show({type:"history",title:"History"});
+  else if(b.dataset.c!==undefined){const c=d.chans[b.dataset.c];show({type:"pl",id:"UU"+c.id.slice(2),title:c.title})}
+  else if(b.dataset.p!==undefined){const p=plists[b.dataset.p];show({type:"pl",id:p.id,title:p.title})}
+  if(innerWidth<800)document.body.classList.add("hide");
+};
+
+/* ---------- player, like, save ---------- */
+function videoId(s){
+  const m=s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/);
+  return m?m[1]:(/^[\w-]{11}$/.test(s)?s:null);
+}
+function setLike(on){$("like").className=on?"on":"";$("like").textContent=on?"👍 Liked":"👍 Like"}
+async function play(v){
+  cur=v;$("player").style.display="block";$("menu").style.display="none";
+  $("frame").src="https://www.youtube-nocookie.com/embed/"+v.id+"?autoplay=1&rel=0";
+  $("ptitle").textContent=v.title||"";setLike(false);
+  scrollTo({top:0,behavior:"smooth"});
+  if(!v.title&&tok){try{const d=await api("videos",{part:"snippet",id:v.id});if(d.items[0]){v.title=d.items[0].snippet.title;v.chan=d.items[0].snippet.channelTitle;if(cur===v)$("ptitle").textContent=v.title}}catch(e){}}
+  addHist(v);
+  if(tok){try{const d=await api("videos/getRating",{id:v.id});if(cur===v)setLike(d.items[0]&&d.items[0].rating==="like")}catch(e){}}
+}
+$("like").onclick=async()=>{
+  if(!cur)return;const on=$("like").classList.contains("on");
+  try{await api("videos/rate",{id:cur.id,rating:on?"none":"like"},"POST");setLike(!on);toast(on?"Like removed":"Liked")}
+  catch(e){toast("Error: "+e.message)}
+};
+$("save").onclick=async()=>{
+  const m=$("menu");if(m.style.display==="block"){m.style.display="none";return}
+  if(!plLoaded&&!plists.length){try{await loadPl()}catch(e){}}
+  m.innerHTML=plists.map((p,i)=>'<button data-i="'+i+'">'+esc(p.title)+'</button>').join("")+'<button data-i="new">＋ New playlist…</button>';
+  m.style.display="block";
+};
+async function saveTo(p){
+  try{await api("playlistItems",{part:"snippet"},"POST",{snippet:{playlistId:p.id,resourceId:{kind:"youtube#video",videoId:cur.id}}});toast("Saved to "+p.title)}
+  catch(e){toast("Error: "+e.message)}
+}
+$("menu").onclick=async e=>{
+  const b=e.target.closest("button");if(!b||!cur)return;$("menu").style.display="none";
+  if(b.dataset.i==="new"){
+    const name=prompt("New playlist name:");if(!name)return;
+    try{const d=await api("playlists",{part:"snippet,status"},"POST",{snippet:{title:name},status:{privacyStatus:"private"}});
+      const p={id:d.id,title:name};plists.push(p);ls.set("yt_pl",JSON.stringify(plists));side();saveTo(p)}
+    catch(e){toast("Error: "+e.message)}
+  }else saveTo(plists[b.dataset.i]);
+};
+
+/* ---------- wiring ---------- */
+function go(){
+  const q=$("q").value.trim();if(!q)return;
+  const id=videoId(q);if(id){play({id});return}
+  show({type:"search",q,title:"Search: "+q});
+}
+$("go").onclick=go;
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();go()}});
+$("back").onclick=()=>step(-1);
+$("fwd").onclick=()=>step(1);
+$("more").onclick=()=>render(nav[ni],true);
+$("acct").onclick=settings;
+$("burger").onclick=()=>document.body.classList.toggle("hide");
+if(innerWidth<800)document.body.classList.add("hide");
+side();
+if(!CID)setup();
+else show({type:"home",title:"Subscriptions",passive:true});
+</script>
+</body>
+</html>
