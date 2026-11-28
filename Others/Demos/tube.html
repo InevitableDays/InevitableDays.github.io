@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lite Tube</title>
+<style>
+:root{--bg:#fff;--fg:#111;--card:#f3f3f5;--mut:#666;--acc:#e5322d}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f12;--fg:#eee;--card:#1b1b20;--mut:#999}}
+*{box-sizing:border-box}
+body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;background:var(--bg);padding:12px;display:flex;gap:8px;z-index:5;border-bottom:1px solid var(--card)}
+input{flex:1;padding:10px 14px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:15px}
+button{padding:10px 18px;border:0;border-radius:999px;background:var(--acc);color:#fff;font-weight:600;cursor:pointer}
+button.ghost{background:var(--card);color:var(--fg)}
+main{max-width:1200px;margin:0 auto;padding:12px}
+#player{display:none;margin-bottom:16px}
+#player .frame{position:relative;padding-top:56.25%;background:#000;border-radius:12px;overflow:hidden}
+#player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+#ptitle{margin:10px 0;font-weight:600}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{background:var(--card);border-radius:10px;overflow:hidden;cursor:pointer}
+.card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
+.card div{padding:10px}
+.card b{display:block;font-size:14px;line-height:1.3;margin-bottom:4px}
+.card span{color:var(--mut);font-size:12px}
+#msg{color:var(--mut);padding:20px 0}
+#setup{max-width:520px;margin:30px auto;line-height:1.5}
+#more{display:none;margin:18px auto}
+</style>
+</head>
+<body>
+<header>
+  <input id="q" placeholder="Search YouTube or paste a video link…" autofocus>
+  <button id="go">Search</button>
+  <button class="ghost" id="key" title="Change API key">Key</button>
+</header>
+<main>
+  <section id="player">
+    <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <div id="ptitle"></div>
+  </section>
+  <div id="msg"></div>
+  <div id="grid"></div>
+  <button id="more">Load more</button>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let KEY=""; try{KEY=localStorage.getItem("yt_key")||""}catch(e){}
+let token="",lastQ="";
+
+function esc(s){const d=document.createElement("div");d.textContent=s;return d.innerHTML}
+function setKey(){
+  const k=prompt("Paste your YouTube Data API v3 key (free from Google Cloud Console):",KEY);
+  if(k!==null){KEY=k.trim();try{localStorage.setItem("yt_key",KEY)}catch(e){}}
+}
+function showSetup(){
+  $("msg").innerHTML='<div id="setup"><b>One-time setup</b><br>Search needs a free YouTube Data API key:<br>1. Go to console.cloud.google.com and create a project.<br>2. Enable <i>YouTube Data API v3</i>.<br>3. Create an API key under Credentials.<br>4. Click <b>Key</b> above and paste it.<br><br>You can already paste a video link in the search box to play it.</div>';
+}
+function videoId(s){
+  const m=s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/);
+  return m?m[1]:(/^[\w-]{11}$/.test(s)?s:null);
+}
+function play(id,title){
+  $("player").style.display="block";
+  $("frame").src="https://www.youtube-nocookie.com/embed/"+id+"?autoplay=1&rel=0";
+  $("ptitle").textContent=title||"";
+  scrollTo({top:0,behavior:"smooth"});
+}
+async function search(more){
+  const q=more?lastQ:$("q").value.trim();
+  if(!q)return;
+  const id=videoId(q);
+  if(id&&!more){play(id,"");return}
+  if(!KEY){showSetup();return}
+  lastQ=q;
+  if(!more){$("grid").innerHTML="";token=""}
+  $("msg").textContent="Searching…";
+  try{
+    const u="https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=24&q="+encodeURIComponent(q)+"&key="+encodeURIComponent(KEY)+(more&&token?"&pageToken="+token:"");
+    const r=await fetch(u),d=await r.json();
+    if(d.error){$("msg").textContent="Error: "+d.error.message;return}
+    token=d.nextPageToken||"";
+    $("msg").textContent=d.items.length||more?"":"No results.";
+    for(const it of d.items){
+      const s=it.snippet,c=document.createElement("div");
+      c.className="card";
+      c.innerHTML='<img loading="lazy" src="'+(s.thumbnails.medium||s.thumbnails.default).url+'"><div><b>'+esc(s.title)+'</b><span>'+esc(s.channelTitle)+'</span></div>';
+      c.onclick=()=>play(it.id.videoId,s.title);
+      $("grid").appendChild(c);
+    }
+    $("more").style.display=token?"block":"none";
+  }catch(e){$("msg").textContent="Network error: "+e.message}
+}
+$("go").onclick=()=>search(false);
+$("more").onclick=()=>search(true);
+$("key").onclick=setKey;
+$("q").addEventListener("keydown",e=>{if(e.key==="Enter")search(false)});
+if(!KEY)showSetup();
+</script>
+</body>
+</html>
