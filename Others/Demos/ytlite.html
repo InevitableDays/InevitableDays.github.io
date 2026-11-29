@@ -64,6 +64,11 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 .dur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.82);color:#fff;font-size:12px;font-weight:600;font-style:normal;padding:2px 6px;border-radius:4px}
 .dur:empty{display:none}
 .dt{font-style:normal}
+.hbtn{position:absolute;left:6px;top:6px;padding:3px 7px;font-size:12px;background:rgba(0,0,0,.65);color:#fff;border-radius:6px;opacity:0}
+.card:hover .hbtn{opacity:1}
+@media(hover:none){.hbtn{opacity:.85}}
+.bl{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px}
+.bl button,#hmine{padding:5px 12px;font-size:13px}
 .card div{padding:10px}
 .card b{display:block;font-size:14px;line-height:1.3;margin-bottom:4px}
 .card span{color:var(--mut);font-size:12px}
@@ -87,6 +92,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 <aside id="side">
   <button class="nav" data-a="home">🏠 Home feed</button>
   <button class="nav" data-a="trend">🔥 Trending UK/US</button>
+  <button class="nav" data-a="blocked">🚫 Hidden channels</button>
   <details open><summary>Subscriptions</summary><input id="subq" placeholder="Search subscriptions…" autocomplete="off"><div id="subl" class="lst"></div></details>
   <button class="nav mnav" data-a="likes">👍 Liked videos</button>
   <button class="nav mnav" data-a="history">🕘 History</button>
@@ -174,6 +180,7 @@ async function render(v,more){
       const d=await api("videos",{part:"snippet",myRating:"like",maxResults:24,...pt()});
       add(d.items.map(x=>({id:x.id,title:x.snippet.title,chan:x.snippet.channelTitle,cid:x.snippet.channelId})),d.nextPageToken);
     }else if(v.type==="later"){later();
+    }else if(v.type==="blocked"){blocked()
     }else if(v.type==="trend"){await trend(v)
     }else if(v.type==="search"){
       const key=v.q.toLowerCase(),sc=jget("yt_sc",{});
@@ -201,9 +208,41 @@ function handoff(v){
     ls.set("yt_open",JSON.stringify(m));
   }catch(e){}
 }
+const blockedSet=()=>new Set(jget("yt_block",[]).map(x=>x.id));
+function blockChan(id,title){
+  if(!id)return;const b=jget("yt_block",[]);
+  if(!b.some(x=>x.id===id)){b.push({id,title:title||id});ls.set("yt_block",JSON.stringify(b))}
+}
+function hideChan(v){
+  blockChan(v.cid,v.chan);
+  [...$("grid").children].forEach(c=>{if(c.dataset.cid===v.cid)c.remove()});
+  toast("Hidden "+(v.chan||"channel")+" · undo under 🚫 Hidden channels");
+}
+async function hideMine(){
+  try{
+    const d=await api("channels",{part:"snippet",mine:"true"}),c=d.items&&d.items[0];
+    if(!c){toast("No channel found on this account");return}
+    blockChan(c.id,c.snippet.title+" (my channel)");toast("Your channel is hidden from Home");blocked();
+  }catch(e){toast("Error: "+e.message)}
+}
+function blocked(){
+  const b=jget("yt_block",[]);
+  msg('Channels listed here never show up on your Home feed.<br><button id="hmine">Hide my own channel (1 unit)</button>'
+    +(b.length?"":'<br>Nothing hidden yet. Use the 🚫 button on a Home video to hide its channel.')
+    +b.map((x,i)=>'<div class="bl"><span>'+esc(x.title)+'</span><button class="unh" data-i="'+i+'">Unhide</button></div>').join(""));
+  $("hmine").onclick=hideMine;
+  $("msg").querySelectorAll(".unh").forEach(el=>el.onclick=()=>{
+    const l=jget("yt_block",[]);l.splice(+el.dataset.i,1);ls.set("yt_block",JSON.stringify(l));blocked();
+  });
+}
 function card(v){
-  const c=document.createElement("a");c.className="card";c.href="#v="+v.id;c.dataset.id=v.id;c.dataset.at=v.at||"";
+  const c=document.createElement("a");c.className="card";c.href="#v="+v.id;c.dataset.id=v.id;c.dataset.at=v.at||"";c.dataset.cid=v.cid||"";
   c.innerHTML='<div class="th"><img loading="lazy" src="https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg"><i class="dur"></i></div><div><b>'+esc(v.title)+'</b><span>'+esc((v.tag?v.tag+" ":"")+(v.chan||""))+'<em class="dt"></em></span></div>';
+  if(v.cid&&nav[ni]&&nav[ni].type==="home"){
+    const hb=document.createElement("button");hb.className="hbtn";hb.textContent="🚫";hb.title="Hide "+(v.chan||"this channel")+" from Home";
+    hb.onclick=e=>{e.preventDefault();e.stopPropagation();hideChan(v)};
+    c.querySelector(".th").appendChild(hb);
+  }
   c.onmousedown=e=>{if(e.button===1||e.button===2||e.ctrlKey||e.metaKey||e.shiftKey)handoff(v)};
   c.oncontextmenu=()=>handoff(v);
   c.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return;e.preventDefault();play(v)};
@@ -263,7 +302,7 @@ async function syncLikes(){
 async function discover(L,subIds){
   const c=jget("yt_disc",null);
   if(c&&Date.now()-c.t<216e5)return;
-  const cnt={};L.forEach(v=>{if(v.cid&&!subIds.has(v.cid))cnt[v.cid]=(cnt[v.cid]||0)+1});
+  const B=blockedSet(),cnt={};L.forEach(v=>{if(v.cid&&!subIds.has(v.cid)&&!B.has(v.cid))cnt[v.cid]=(cnt[v.cid]||0)+1});
   const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]).slice(0,20),items=[];
   await Promise.all(top.map(async cid=>{
     try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+cid.slice(2),maxResults:15});
@@ -271,6 +310,21 @@ async function discover(L,subIds){
     }catch(e){}
   }));
   ls.set("yt_disc",JSON.stringify({t:Date.now(),items}));
+}
+async function watchedCh(L,subIds){   // channels you watched but neither liked nor subscribed to
+  const c=jget("yt_wch",null);
+  if(c&&Date.now()-c.t<216e5)return;
+  const B=blockedSet(),lc=new Set(L.map(v=>v.cid).filter(Boolean)),cnt={},last={};
+  jget("yt_hist",[]).forEach((x,i)=>{
+    if(x.cid&&!subIds.has(x.cid)&&!lc.has(x.cid)&&!B.has(x.cid)){cnt[x.cid]=(cnt[x.cid]||0)+1;if(last[x.cid]===undefined)last[x.cid]=i}
+  });
+  const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]||last[a]-last[b]).slice(0,15),items=[];
+  await Promise.all(top.map(async cid=>{
+    try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+cid.slice(2),maxResults:10});
+      for(const v of x.items){const s=v.snippet;if(hidden(s))continue;items.push({id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||"",at:s.publishedAt,tag:"🕘",cid,w:cnt[cid]})}
+    }catch(e){}
+  }));
+  ls.set("yt_wch",JSON.stringify({t:Date.now(),items}));
 }
 async function feed(force,passive){
   let d=jget("yt_subs",null);const fresh=d&&Date.now()-d.t<18e5;
@@ -281,8 +335,8 @@ async function feed(force,passive){
       chans.push(...x.items.map(i=>({id:i.snippet.resourceId.channelId,title:i.snippet.title,thumb:(i.snippet.thumbnails.default||{}).url||""})));
       p=x.nextPageToken||"";
     }while(p&&chans.length<200);
-    const items=[],older=[],cutoff=Date.now()-365*864e5;let i=0;
-    const w=async()=>{while(i<chans.length){const c=chans[i++];
+    const items=[],older=[],cutoff=Date.now()-365*864e5,blk=blockedSet();let i=0;
+    const w=async()=>{while(i<chans.length){const c=chans[i++];if(blk.has(c.id))continue;
       try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+c.id.slice(2),maxResults:20});
         x.items.forEach((v,k)=>{const s=v.snippet;if(hidden(s))return;
           const o={id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||c.title,at:s.publishedAt,cid:c.id};
@@ -293,7 +347,7 @@ async function feed(force,passive){
     const L=await syncLikes(),lc={};
     L.forEach(v=>{if(v.cid)lc[v.cid]=(lc[v.cid]||0)+1});
     older.forEach(o=>o.w=1+(lc[o.cid]||0));
-    await discover(L,new Set(chans.map(c=>c.id)));
+    const sid=new Set(chans.map(c=>c.id));await discover(L,sid);await watchedCh(L,sid);
     d={t:Date.now(),chans,items:items.slice(0,60),older:wpick(older,400)};
     ls.set("yt_subs",JSON.stringify(d));side();
   }
@@ -304,17 +358,19 @@ async function feed(force,passive){
 const wpick=(a,n)=>a.map(x=>[Math.pow(Math.random(),1/(x.w||1)),x]).sort((p,q)=>q[0]-p[0]).slice(0,n).map(x=>x[1]);
 function mix(d){
   const played=new Set(jget("yt_hist",[]).map(x=>x.id)),fr=a=>a.filter(v=>!played.has(v.id));
-  const L=jget("yt_likes",[]),D=(jget("yt_disc",null)||{items:[]}).items;
+  const B=blockedSet(),nb=a=>a.filter(v=>!B.has(v.cid));
+  const L=nb(jget("yt_likes",[])),D=(jget("yt_disc",null)||{items:[]}).items,H=(jget("yt_wch",null)||{items:[]}).items;
   const P={
-    s:d.items.map(v=>[Date.parse(v.at)+Math.random()*1.5*864e5,v]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]).slice(0,50),
-    o:wpick(fr(d.older||[]),16),
-    d:wpick(fr(D),14),
+    s:nb(d.items).map(v=>[Date.parse(v.at)+Math.random()*1.5*864e5,v]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]).slice(0,50),
+    o:wpick(nb(fr(d.older||[])),16),
+    d:wpick(nb(fr(D)),14),
+    h:wpick(nb(fr(H)),10),
     l:wpick(L.map(v=>({...v,tag:"👍"})),8),
     w:wpick(jget("yt_later",[]).map(x=>({...x,tag:"⏱"})),6)
   };
-  const seen=new Set(),out=[],pat=["s","s","o","s","d","l","s","o","d","w"];
+  const seen=new Set(),out=[],pat=["s","s","o","s","d","h","l","s","o","d","h","w"];
   let g=0;
-  while((P.s.length+P.o.length+P.d.length+P.l.length+P.w.length)&&out.length<80&&g++<500){
+  while((P.s.length+P.o.length+P.d.length+P.h.length+P.l.length+P.w.length)&&out.length<80&&g++<500){
     for(const k of pat){const a=P[k];while(a.length){const v=a.shift();if(!seen.has(v.id)){seen.add(v.id);out.push(v);break}}}
   }
   return out;
@@ -369,6 +425,7 @@ $("side").onclick=$("pldrop").onclick=$("hq").onclick=e=>{
   const d=jget("yt_subs",null);
   if(b.dataset.a==="home")show({type:"home",title:"Home"});
   else if(b.dataset.a==="trend")show({type:"trend",title:"Trending"});
+  else if(b.dataset.a==="blocked")show({type:"blocked",title:"Hidden channels"});
   else if(b.dataset.a==="later")show({type:"later",title:"Watch later"});
   else if(b.dataset.a==="likes")show({type:"likes",title:"Liked videos"});
   else if(b.dataset.a==="history")show({type:"history",title:"History"});
