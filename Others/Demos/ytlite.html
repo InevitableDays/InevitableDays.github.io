@@ -21,18 +21,28 @@ input{flex:1;min-width:100px;max-width:640px;padding:10px 14px;border-radius:999
 button{padding:8px 14px;border:0;border-radius:999px;background:var(--card);color:var(--fg);font-weight:600;cursor:pointer;font-size:14px}
 button:disabled{opacity:.35;cursor:default}
 button.on,button.pri{background:var(--acc);color:#fff}
+:root{--sw:250px}
+body.hide{--sw:0px}
 #layout{display:grid;grid-template-columns:250px 1fr}
 body.hide #layout{grid-template-columns:1fr}
 body.hide #side{display:none}
-#side{position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:8px;border-right:1px solid var(--card)}
+#side{z-index:4;position:sticky;top:57px;height:calc(100vh - 57px);overflow-y:auto;padding:8px;border-right:1px solid var(--card)}
 #side .nav{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:none;border-radius:8px;padding:7px 8px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #side .nav:hover{background:var(--card)}
 #side img{width:24px;height:24px;border-radius:50%;flex:none}
 summary{cursor:pointer;font-weight:700;padding:8px;color:var(--mut);font-size:13px;text-transform:uppercase}
 .lst{overflow-y:auto}
 main{padding:12px;min-width:0}
-#player{display:none;margin:0 auto 16px;max-width:1000px}
-#player.big{max-width:max(1000px,min(100%,calc((100vh - 150px)*16/9)))}
+#player{display:none;margin:0 0 16px;--pm:1000px;--w:min(var(--pm),calc(100% + var(--sw)));
+  width:var(--w);margin-left:calc((100% - var(--sw))/2 - var(--w)/2)}
+#player.big{--pm:max(1000px,calc((100vh - 150px)*16/9))}
+#mbar{display:none}
+#player.mini{position:fixed;right:16px;bottom:16px;left:auto;top:auto;margin:0;width:min(340px,calc(100vw - 32px));z-index:7;background:var(--bg);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#player.mini>:not(.frame):not(#mbar){display:none!important}
+#player.mini .frame{border-radius:12px 12px 0 0}
+#player.mini #mbar{display:flex;align-items:center;gap:6px;padding:6px 8px}
+#mtitle{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#mbar button{padding:3px 9px;font-size:13px}
 .frame{position:relative;aspect-ratio:16/9;width:100%;background:#000;border-radius:12px;overflow:hidden}
 .frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 #ptitle{margin:10px 0 2px;font-weight:600}
@@ -75,7 +85,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 #msg{color:var(--mut);padding:8px 0;line-height:1.6;max-width:560px}
 #more{display:none;margin:18px auto}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:999px;display:none;z-index:9}
-@media(max-width:800px){#size{display:none}#hq{display:none}#side .mnav{display:flex}.hl,.hr{flex:none}.hc{flex:1}.pt{display:none}#layout{grid-template-columns:1fr}#side{position:fixed;left:0;top:57px;bottom:0;width:270px;height:auto;background:var(--bg);z-index:5}}
+@media(max-width:800px){:root{--sw:0px}#size{display:none}#hq{display:none}#side .mnav{display:flex}.hl,.hr{flex:none}.hc{flex:1}.pt{display:none}#layout{grid-template-columns:1fr}#side{position:fixed;left:0;top:57px;bottom:0;width:270px;height:auto;background:var(--bg);z-index:5}}
 </style>
 </head>
 <body>
@@ -101,6 +111,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 <main>
   <section id="player">
     <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+    <div id="mbar"><span id="mtitle"></span><button id="mexp" title="Expand">⤢</button><button id="mclose" title="Close player">✕</button></div>
     <div id="ptitle"></div>
     <button id="pchan" title="See this channel's videos"></button>
     <div id="acts"><button id="like">👍 Like</button><button id="save">＋ Save</button><button id="later">⏱ Later</button><button id="share">🔗 Share</button><button id="size">⤢ Larger</button><button id="cshow">💬 Comments</button><button id="cwrite">✍ Comment</button><div id="menu"></div></div>
@@ -162,8 +173,10 @@ async function api(path,params={},method="GET",body){
 }
 
 /* ---------- navigation ---------- */
-function show(v){if(v.type!=="search")$("q").value="";nav=nav.slice(0,ni+1);nav.push(v);ni=nav.length-1;upd();render(v,false)}
-function step(d){const n=ni+d;if(n<0||n>=nav.length)return;ni=n;$("q").value=nav[ni].type==="search"?nav[ni].q:"";upd();render(nav[ni],false)}
+function show(v){if(v.type!=="search")$("q").value="";nav=nav.slice(0,ni+1);nav.push(v);ni=nav.length-1;upd();if(v.type==="home")miniOn();render(v,false)}
+function step(d){const n=ni+d;if(n<0||n>=nav.length)return;ni=n;$("q").value=nav[ni].type==="search"?nav[ni].q:"";upd();if(nav[ni].type==="home")miniOn();render(nav[ni],false)}
+function miniOn(){const p=$("player");if(p.style.display==="block"){p.classList.add("mini");$("mtitle").textContent=(cur&&cur.title)||""}}
+function miniOff(){$("player").classList.remove("mini")}
 function upd(){$("back").disabled=ni<=0;$("fwd").disabled=ni>=nav.length-1}
 const pt=()=>pageTok?{pageToken:pageTok}:{};
 const hidden=x=>x.title==="Private video"||x.title==="Deleted video";
@@ -442,7 +455,7 @@ function videoId(s){
 }
 function setLike(on){$("like").className=on?"on":"";$("like").textContent=on?"👍 Liked":"👍 Like"}
 async function play(v){
-  cur=v;$("player").style.display="block";$("menu").style.display="none";
+  cur=v;miniOff();$("player").style.display="block";$("menu").style.display="none";
   $("frame").src="https://www.youtube-nocookie.com/embed/"+v.id+"?autoplay=1&rel=0";
   $("ptitle").textContent=v.title||"";setChan();setLike(false);setLater();resetComments();
   scrollTo({top:0,behavior:"smooth"});
@@ -569,6 +582,8 @@ window.addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement===$
 function setSize(big){$("player").classList.toggle("big",big);$("size").textContent=big?"⤡ Smaller":"⤢ Larger";ls.set("yt_big",big?"1":"0")}
 $("size").onclick=()=>setSize(!$("player").classList.contains("big"));
 setSize(ls.get("yt_big")==="1");
+$("mexp").onclick=()=>{miniOff();scrollTo({top:0,behavior:"smooth"})};
+$("mclose").onclick=()=>{miniOff();$("frame").src="about:blank";$("player").style.display="none"};
 $("logo").onclick=()=>show({type:"home",title:"Home"});
 $("burger").onclick=()=>document.body.classList.toggle("hide");
 $("plbtn").onclick=()=>{const m=$("pldrop");m.style.display=m.style.display==="block"?"none":"block";if(m.style.display==="block"&&tok&&!plLoaded&&!plists.length)loadPl()};
