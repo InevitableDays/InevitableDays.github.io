@@ -11,6 +11,9 @@
 *{box-sizing:border-box}
 body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 header{position:sticky;top:0;height:57px;background:var(--bg);padding:10px 12px;display:flex;gap:6px;z-index:6;border-bottom:1px solid var(--card)}
+.hl,.hr{flex:1;display:flex;gap:6px}
+.hr{justify-content:flex-end}
+.hc{display:flex;gap:6px;flex:0 1 700px;min-width:0}
 input{flex:1;min-width:100px;max-width:640px;padding:10px 14px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:15px}
 button{padding:8px 14px;border:0;border-radius:999px;background:var(--card);color:var(--fg);font-weight:600;cursor:pointer;font-size:14px}
 button:disabled{opacity:.35;cursor:default}
@@ -63,18 +66,18 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 #msg{color:var(--mut);padding:8px 0;line-height:1.6;max-width:560px}
 #more{display:none;margin:18px auto}
 #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 18px;border-radius:999px;display:none;z-index:9}
-@media(max-width:800px){#layout{grid-template-columns:1fr}#side{position:fixed;left:0;top:57px;bottom:0;width:270px;height:auto;background:var(--bg);z-index:5}}
+@media(max-width:800px){.hl,.hr{flex:none}.hc{flex:1}.pt{display:none}#layout{grid-template-columns:1fr}#side{position:fixed;left:0;top:57px;bottom:0;width:270px;height:auto;background:var(--bg);z-index:5}}
 </style>
 </head>
 <body>
 <header>
-  <button id="burger" title="Menu">☰</button>
+  <div class="hl"><button id="burger" title="Menu">☰</button>
   <button id="back" title="Back" disabled>◀</button>
-  <button id="fwd" title="Forward" disabled>▶</button>
-  <input id="q" placeholder="Search or paste a video link…">
-  <button id="go" class="pri">Search</button>
-  <button id="plbtn" title="Playlists">☰ Playlists ▾</button>
-  <button id="acct" title="Settings">⚙</button>
+  <button id="fwd" title="Forward" disabled>▶</button></div>
+  <div class="hc"><input id="q" placeholder="Search or paste a video link…">
+  <button id="go" class="pri">Search</button></div>
+  <div class="hr"><button id="plbtn" title="Playlists">☰<span class="pt"> Playlists</span> ▾</button>
+  <button id="acct" title="Settings">⚙</button></div>
 </header>
 <div id="layout">
 <aside id="side">
