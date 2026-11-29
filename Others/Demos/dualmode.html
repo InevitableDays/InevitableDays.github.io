@@ -46,7 +46,7 @@ main{padding:12px;min-width:0}
 #mbar{display:none}
 #player.mini{position:fixed;right:16px;bottom:16px;left:auto;top:auto;margin:0;width:min(510px,calc(100vw - 32px));z-index:7;background:var(--bg);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 #player.mini>:not(.frame):not(#mbar){display:none!important}
-#player.mini .frame{border-radius:12px 12px 0 0}
+#player.mini .frame{border-radius:0 0 12px 12px}
 #player.mini #mbar{display:flex;align-items:center;gap:6px;padding:6px 8px}
 #mtitle{flex:1;min-width:0;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #mbar button{padding:3px 9px;font-size:13px}
@@ -121,8 +121,8 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 </aside>
 <main>
   <section id="player">
-    <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <div id="mbar"><span id="mtitle"></span><button id="mexp" title="Expand">⤢</button><button id="mclose" title="Close player">✕</button></div>
+    <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <div id="ptitle"></div>
     <button id="pchan" title="See this channel's videos"></button>
     <div id="acts"><button id="like">👍 Like</button><button id="subk" style="display:none">＋ Subscribe</button><button id="save">＋ Save</button><button id="later">⏱ Later</button><button id="share">🔗 Share</button><button id="size">⤢ Larger</button><button id="cshow">💬 Comments</button><button id="cwrite">✍ Comment</button><div id="menu"></div></div>
