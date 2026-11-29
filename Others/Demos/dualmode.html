@@ -147,7 +147,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
   <small>YouTube Data API v3 key</small><input id="spkey" autocomplete="off" placeholder="AIza…">
   <div class="r"><button id="spsave" class="pri">Save &amp; apply</button></div>
   <small>No-login mode keeps subscriptions, likes and playlists in this browser.</small>
-  <div class="r"><button id="spcopy">Copy my Google subscriptions to no-login list</button><button id="spimp">Import subscriptions.csv</button><button id="spbak">Backup</button><button id="spres">Restore</button><button id="spout">Google sign-out</button></div>
+  <div class="r"><button id="spcopy">Copy my Google subscriptions to no-login list</button><button id="spcpl">Copy my Google playlists to no-login list</button><button id="spimp">Import subscriptions.csv</button><button id="spbak">Backup</button><button id="spres">Restore</button><button id="spout">Google sign-out</button></div>
 </div>
 <input type="file" id="fcsv" accept=".csv,text/csv" hidden><input type="file" id="fjson" accept=".json,application/json" hidden>
 <div id="toast"></div>
@@ -337,14 +337,21 @@ function add(items,next,keep){
 
 /* ---------- feed, history, sidebar ---------- */
 async function syncLikes(){
-  let L=jget("yt_likes",[]);const known=new Set(L.map(x=>x.id)),fresh=[];let p="",stop=false,pages=0;
+  const CAP=10000,done=ls.get("yt_likes_full")==="1";
+  let L=jget("yt_likes",[]);const known=new Set(L.map(x=>x.id)),fresh=[],fs=new Set();let p="",stop=false,pages=0,end=false,ok=true;
   try{
     do{const x=await api("videos",{part:"snippet",myRating:"like",maxResults:50,...(p?{pageToken:p}:{})});
-      for(const v of x.items){if(known.has(v.id)){stop=true;break}fresh.push({id:v.id,title:v.snippet.title,chan:v.snippet.channelTitle,cid:v.snippet.channelId})}
-      p=x.nextPageToken||"";pages++;
-    }while(p&&!stop&&fresh.length+L.length<1500&&pages<30);
-  }catch(e){}
-  L=[...fresh,...L].slice(0,1500);ls.set("yt_likes",JSON.stringify(L));return L;
+      for(const v of x.items){
+        if(done&&known.has(v.id)){stop=true;break}   /* after the first full backfill, stop at the first known like */
+        if(fs.has(v.id))continue;fs.add(v.id);
+        fresh.push({id:v.id,title:v.snippet.title,chan:v.snippet.channelTitle,cid:v.snippet.channelId})}
+      p=x.nextPageToken||"";pages++;if(!p)end=true;
+    }while(p&&!stop&&pages<200&&fresh.length<CAP);
+  }catch(e){ok=false}
+  L=[...fresh,...L.filter(x=>!fs.has(x.id))].slice(0,CAP);
+  ls.set("yt_likes",JSON.stringify(L));
+  if(ok&&(end||pages>=200||fresh.length>=CAP))ls.set("yt_likes_full","1");
+  return L;
 }
 async function discover(L,subIds){
   const c=jget("yt_disc",null);
@@ -378,27 +385,49 @@ async function feed(force,passive){
   if(K()&&!lsubs().length){msg("No subscriptions yet. Open a channel (paste an @handle or channel link above, or click a channel name) and press Subscribe, or use ⚙ → Copy my Google subscriptions / Import subscriptions.csv.");return}
   let d=jget(FK,null);const fresh=d&&Date.now()-d.t<18e5&&(!K()||d.n===lsubs().length);
   if(passive&&!d){msg('<button class="pri" id="si">Sign in with Google</button>');$("si").onclick=()=>{nav[ni].passive=false;render(nav[ni])};return}
+  const view=nav[ni];
   if(!passive&&(force||!fresh||!d.older)){
+    const prev=d&&d.older?d:null;   /* previous feed: shown instantly, and reused for channels we skip */
+    if(prev&&Date.now()-prev.t<864e5){msg('<button disabled>↻ Refreshing…</button>');add(mix(prev),"",1);$("more").style.display="none"}
     const chans=K()?lsubs().slice():[];let p="";
     if(!K())do{const x=await api("subscriptions",{part:"snippet",mine:"true",maxResults:50,order:"alphabetical",...(p?{pageToken:p}:{})});
       chans.push(...x.items.map(i=>({id:i.snippet.resourceId.channelId,title:i.snippet.title,thumb:(i.snippet.thumbnails.default||{}).url||""})));
       p=x.nextPageToken||"";
     }while(p&&chans.length<200);
     const items=[],older=[],cutoff=Date.now()-365*864e5,blk=blockedSet();let i=0;
-    const w=async()=>{while(i<chans.length){const c=chans[i++];if(blk.has(c.id))continue;
-      try{const x=await api("playlistItems",{part:"snippet",playlistId:"UU"+c.id.slice(2),maxResults:20});
-        x.items.forEach((v,k)=>{const s=v.snippet;if(hidden(s))return;
-          const o={id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||c.title,at:s.publishedAt,cid:c.id};
-          if(k<3)items.push(o);else if(Date.parse(s.publishedAt)>cutoff)older.push(o)});
-      }catch(e){}}};
-    await Promise.all([w(),w(),w(),w()]);
+    /* quiet channels are re-checked less often: [newest upload, last checked] per channel */
+    const last=jget("yt_chlast",{}),now=Date.now(),skip=new Set(),failed=new Set(),nl={};
+    if(prev)chans.forEach(c=>{const l=last[c.id];if(!l||blk.has(c.id))return;
+      const age=now-l[0],since=now-l[1];
+      if(age>30*864e5?since<864e5:age>3*864e5&&since<36e5)skip.add(c.id)});
+    const nap=ms=>new Promise(r=>setTimeout(r,ms));
+    const w=async()=>{while(i<chans.length){const c=chans[i++];if(blk.has(c.id)||skip.has(c.id))continue;
+      const q=()=>api("playlistItems",{part:"snippet",playlistId:"UU"+c.id.slice(2),maxResults:20});
+      let x;
+      try{x=await q()}catch(e){
+        if(/quota|found/i.test(e.message)){failed.add(c.id);continue}
+        await nap(600);try{x=await q()}catch(e2){failed.add(c.id);continue}}
+      let nw=0;
+      x.items.forEach((v,k)=>{const s=v.snippet;nw=Math.max(nw,Date.parse(s.publishedAt)||0);if(hidden(s))return;
+        const o={id:s.resourceId.videoId,title:s.title,chan:s.videoOwnerChannelTitle||c.title,at:s.publishedAt,cid:c.id};
+        if(k<3)items.push(o);else if(Date.parse(s.publishedAt)>cutoff)older.push(o)});
+      nl[c.id]=[nw,Date.now()];
+    }};
+    await Promise.all(Array.from({length:8},w));
+    if(prev){const keep=new Set([...skip,...failed]);   /* skipped or failed channels keep their entries from the previous feed */
+      prev.items.forEach(v=>{if(keep.has(v.cid)&&!blk.has(v.cid))items.push(v)});
+      prev.older.forEach(v=>{if(keep.has(v.cid)&&!blk.has(v.cid))older.push(v)});
+      chans.forEach(c=>{if(!nl[c.id]&&last[c.id]&&keep.has(c.id))nl[c.id]=last[c.id]})}
+    ls.set("yt_chlast",JSON.stringify(nl));
     items.sort((a,b)=>b.at.localeCompare(a.at));
     const L=K()?jget("yt_likes",[]):await syncLikes(),lc={};
     L.forEach(v=>{if(v.cid)lc[v.cid]=(lc[v.cid]||0)+1});
     older.forEach(o=>o.w=1+(lc[o.cid]||0));
-    const sid=new Set(chans.map(c=>c.id));await discover(L,sid);await watchedCh(L,sid);
+    const sid=new Set(chans.map(c=>c.id));await Promise.all([discover(L,sid),watchedCh(L,sid)]);
     d={t:Date.now(),n:chans.length,chans,items:items.slice(0,60),older:wpick(older,400)};
     ls.set(FK,JSON.stringify(d));side();
+    if(nav[ni]!==view)return;   /* user went elsewhere while refreshing */
+    $("grid").innerHTML="";
   }
   msg('<button id="ref">↻ Refresh</button>'+(passive&&!fresh?' Saved feed, refresh to update.':''));
   $("ref").onclick=()=>{nav[ni].force=true;nav[ni].passive=false;render(nav[ni])};
@@ -640,6 +669,36 @@ function openSP(){
   const p=$("sp");if(p.style.display==="block"){p.style.display="none";return}
   pm=MODE;$("spcid").value=CID;$("spkey").value=KEY;spm();p.style.display="block";
 }
+/* one-shot import of the signed-in account's playlists into the local (no-login) list; works from either mode */
+async function gapi(path,params){
+  const t=await getToken();
+  const r=await fetch(API+path+"?"+new URLSearchParams(params),{headers:{Authorization:"Bearer "+t}}),d=await r.json().catch(()=>({}));
+  if(d.error)throw new Error(d.error.message);return d;
+}
+async function copyPlaylists(btn){
+  const label=btn.textContent;btn.disabled=true;
+  try{
+    const pls=[];let p="";
+    do{const d=await gapi("playlists",{part:"snippet",mine:"true",maxResults:50,...(p?{pageToken:p}:{})});
+      d.items.forEach(x=>pls.push({id:x.id,title:x.snippet.title}));p=d.nextPageToken||""}while(p);
+    if(!pls.length){toast("No playlists found on this account");return}
+    const L=lpl();let made=0,added=0;
+    for(let i=0;i<pls.length;i++){
+      btn.textContent="Importing "+(i+1)+"/"+pls.length+"…";
+      const items=[];p="";
+      do{const d=await gapi("playlistItems",{part:"snippet",playlistId:pls[i].id,maxResults:50,...(p?{pageToken:p}:{})});
+        d.items.filter(x=>!hidden(x.snippet)&&x.snippet.resourceId&&x.snippet.resourceId.videoId).forEach(x=>items.push({id:x.snippet.resourceId.videoId,title:x.snippet.title,chan:x.snippet.videoOwnerChannelTitle||"",cid:x.snippet.videoOwnerChannelId||""}));
+        p=d.nextPageToken||""}while(p&&items.length<1000);
+      let t=L.find(x=>x.src===pls[i].id);
+      if(!t){t={id:"L"+Date.now()+"_"+i,src:pls[i].id,title:pls[i].title,items:[]};L.push(t);made++}
+      const have=new Set(t.items.map(x=>x.id));
+      items.forEach(x=>{if(!have.has(x.id)){have.add(x.id);t.items.push(x);added++}});
+    }
+    jset("yt_lpl",L);side();
+    toast("Imported "+made+" new playlists, "+added+" videos");
+  }catch(e){toast("Error: "+e.message)}
+  finally{btn.textContent=label;btn.disabled=false}
+}
 const LOCAL=["yt_lsubs","yt_lpl","yt_likes","yt_later","yt_hist","yt_block"];
 $("sp").onclick=e=>{
   const b=e.target.closest("button");if(!b)return;
@@ -653,7 +712,8 @@ $("sp").onclick=e=>{
     const l=lsubs(),have=new Set(l.map(x=>x.id));let n=0;
     d.chans.forEach(c=>{if(!have.has(c.id)){l.push({id:c.id,title:c.title,thumb:c.thumb||""});n++}});
     l.sort((a,b)=>a.title.localeCompare(b.title));jset("yt_lsubs",l);side();toast("Copied "+n+" channels to the no-login list");
-  }else if(b.id==="spimp")$("fcsv").click();
+  }else if(b.id==="spcpl")copyPlaylists(b);
+  else if(b.id==="spimp")$("fcsv").click();
   else if(b.id==="spres")$("fjson").click();
   else if(b.id==="spbak"){
     const o={};LOCAL.forEach(k=>o[k]=jget(k,[]));
