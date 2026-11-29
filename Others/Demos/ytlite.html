@@ -7,8 +7,15 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root{--bg:#fff;--fg:#111;--card:#f3f3f5;--mut:#666;--acc:#e5322d}
-@media (prefers-color-scheme:dark){:root{--bg:#0f0f12;--fg:#eee;--card:#1b1b20;--mut:#999}}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f12;--fg:#eee;--card:#1b1b20;--mut:#999;--sbt:#33333b;--sbh:#4a4a54}}
 *{box-sizing:border-box}
+@media (prefers-color-scheme:dark){
+#side,.lst,#pldrop{scrollbar-width:thin;scrollbar-color:var(--sbt) transparent}
+#side::-webkit-scrollbar,.lst::-webkit-scrollbar,#pldrop::-webkit-scrollbar{width:8px}
+#side::-webkit-scrollbar-track,.lst::-webkit-scrollbar-track,#pldrop::-webkit-scrollbar-track{background:transparent}
+#side::-webkit-scrollbar-thumb,.lst::-webkit-scrollbar-thumb,#pldrop::-webkit-scrollbar-thumb{background:var(--sbt);border-radius:8px}
+#side::-webkit-scrollbar-thumb:hover,.lst::-webkit-scrollbar-thumb:hover,#pldrop::-webkit-scrollbar-thumb:hover{background:var(--sbh)}
+}
 body{margin:0;font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
 header{position:sticky;top:0;height:57px;background:var(--bg);padding:10px 12px;display:flex;gap:6px;z-index:6;border-bottom:1px solid var(--card)}
 .hl,.hr{flex:1;display:flex;gap:6px;align-items:center}
