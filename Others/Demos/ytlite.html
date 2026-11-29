@@ -139,7 +139,7 @@ function getToken(){
     if(!CID){setup();return rej(new Error("No Client ID set (click ⚙)"))}
     if(!window.google||!google.accounts)return rej(new Error("Google script still loading, try again"));
     google.accounts.oauth2.initTokenClient({
-      client_id:CID,scope:"https://www.googleapis.com/auth/youtube",
+      client_id:CID,scope:"https://www.googleapis.com/auth/youtube.force-ssl",
       callback:r=>{if(r.error)return rej(new Error(r.error));tok=r.access_token;tokExp=Date.now()+r.expires_in*1000;res(tok)},
       error_callback:e=>rej(new Error(e.type||"sign-in cancelled"))
     }).requestAccessToken();
