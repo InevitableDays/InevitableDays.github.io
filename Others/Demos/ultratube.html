@@ -149,14 +149,16 @@ function ago(iso){
 }
 
 /* ---------- local data: subscriptions, history, later ---------- */
-const subs=()=>jget("yt_subs",[]);
+const arr=k=>{const a=jget(k,[]);return Array.isArray(a)?a:[]};
+(()=>{const o=jget("yt_subs",null);if(Array.isArray(o)&&!ls.get("yt_lsubs"))jset("yt_lsubs",o)})();   // migrate subs saved by earlier tube versions
+const subs=()=>arr("yt_lsubs");
 const isSub=id=>subs().some(x=>x.id===id);
 const subLabel=id=>isSub(id)?"✓ Subscribed":"＋ Subscribe";
 function toggleSub(id,title){
   if(!id)return;let s=subs();
   if(isSub(id)){s=s.filter(x=>x.id!==id);toast("Unsubscribed")}
   else{s.push({id,title:title||id});s.sort((a,b)=>a.title.localeCompare(b.title));toast("Subscribed")}
-  jset("yt_subs",s);side();syncSubBtns();
+  jset("yt_lsubs",s);side();syncSubBtns();
 }
 function syncSubBtns(){
   if(cur&&cur.cid){$("sub").textContent=subLabel(cur.cid);$("sub").className=isSub(cur.cid)?"on":""}
@@ -358,7 +360,7 @@ $("fcsv").onchange=async e=>{
     const m=/^(UC[\w-]{22}),([^,]*),(.*)$/.exec(l.trim());
     if(m&&!have.has(m[1])){have.add(m[1]);s.push({id:m[1],title:m[3].replace(/^"|"$/g,"").replace(/""/g,'"')||m[1]});n++}
   });
-  s.sort((a,b)=>a.title.localeCompare(b.title));jset("yt_subs",s);side();
+  s.sort((a,b)=>a.title.localeCompare(b.title));jset("yt_lsubs",s);side();
   toast(n?"Imported "+n+" channels":"No new channels found");
 };
 $("bak").onclick=()=>{
@@ -372,14 +374,14 @@ $("fjson").onchange=async e=>{
   try{
     const d=JSON.parse(await f.text());
     if(!confirm("Replace all local data with this backup?"))return;
-    jset("yt_subs",d.subs||[]);jset("yt_hist",d.hist||[]);jset("yt_later",d.later||[]);jset("yt_likes",d.likes||[]);jset("yt_block",d.block||[]);jset("yt_pl",d.pl||[]);
+    jset("yt_lsubs",d.subs||[]);jset("yt_hist",d.hist||[]);jset("yt_later",d.later||[]);jset("yt_likes",d.likes||[]);jset("yt_block",d.block||[]);jset("yt_lpl",d.pl||[]);
     localStorage.removeItem("yt_feed");side();toast("Backup restored");
   }catch(x){toast("Not a valid backup file")}
 };
 
 /* ---------- likes, playlists, hidden channels, comments, mini player, history nav ---------- */
 const vid=v=>({id:v.id,title:v.title||"",chan:v.chan||"",cid:v.cid||""});
-const pls=()=>jget("yt_pl",[]);
+const pls=()=>arr("yt_lpl");
 const blockedSet=()=>new Set(jget("yt_block",[]).map(x=>x.id));
 function setLike(){const on=cur&&jget("yt_likes",[]).some(x=>x.id===cur.id);$("like").textContent=on?"👍 Liked":"👍 Like";$("like").className=on?"on":""}
 $("like").onclick=()=>{
@@ -400,11 +402,11 @@ $("menu").onclick=e=>{
   if(!p)return;
   const k=p.items.findIndex(x=>x.id===cur.id);
   if(k>=0){p.items.splice(k,1);toast("Removed from "+p.name)}else{p.items.unshift(vid(cur));toast("Saved to "+p.name)}
-  jset("yt_pl",L);side();if(view.t==="pl"&&view.id===p.id)show(view,false,true);
+  jset("yt_lpl",L);side();if(view.t==="pl"&&view.id===p.id)show(view,false,true);
 };
 function rmFromPl(v){
   const L=pls(),p=L.find(x=>x.id===view.id);if(!p)return;
-  p.items=p.items.filter(x=>x.id!==v.id);jset("yt_pl",L);side();show(view,false,true);
+  p.items=p.items.filter(x=>x.id!==v.id);jset("yt_lpl",L);side();show(view,false,true);
 }
 function hideChan(v){
   const b=jget("yt_block",[]);
@@ -485,8 +487,8 @@ $("ctl").onclick=e=>{
   else if(b.id==="clr"&&confirm("Clear all history?")){jset("yt_hist",[]);show({t:"hist"})}
   else if(b.dataset.pa){
     const L=pls(),p=L.find(x=>x.id===view.id);if(!p)return;
-    if(b.dataset.pa==="ren"){const n=prompt("Rename playlist:",p.name);if(n&&n.trim()){p.name=n.trim();jset("yt_pl",L);side();show(view,false,true)}}
-    else if(confirm("Delete playlist “"+p.name+"”?")){jset("yt_pl",L.filter(x=>x.id!==p.id));side();show({t:"home"})}
+    if(b.dataset.pa==="ren"){const n=prompt("Rename playlist:",p.name);if(n&&n.trim()){p.name=n.trim();jset("yt_lpl",L);side();show(view,false,true)}}
+    else if(confirm("Delete playlist “"+p.name+"”?")){jset("yt_lpl",L.filter(x=>x.id!==p.id));side();show({t:"home"})}
   }
 };
 if(innerWidth<800)document.body.classList.add("hide");
