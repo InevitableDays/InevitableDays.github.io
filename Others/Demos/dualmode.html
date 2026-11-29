@@ -306,24 +306,26 @@ function ago(iso){
   if(s<3600)return f(Math.max(s/60,1),"minute");if(s<86400)return f(s/3600,"hour");
   if(s<2592000)return f(s/86400,"day");if(s<31536000)return f(s/2592000,"month");return f(s/31536000,"year");
 }
+const vcount=v=>{const f=(x,u)=>(x>=10?Math.round(x):Math.round(x*10)/10)+u;
+  return v>=999.5e6?f(v/1e9,"B"):v>=999500?f(v/1e6,"M"):v>=1e3?f(v/1e3,"K"):String(v)};
 function paint(){
   for(const c of $("grid").children){
     const m=meta[c.dataset.id],d=c.querySelector(".dur"),e=c.querySelector(".dt"),p=m?m.p:c.dataset.at;
     if(m&&d){d.textContent=m.b==="live"?"🔴 LIVE":m.b==="upcoming"?"Upcoming":dur(m.d);d.style.background=m.b==="live"?"#e5322d":""}
     if(!e)continue;
     if(m&&m.b==="upcoming"&&m.s){e.textContent=" · Starts "+new Date(m.s).toLocaleString([],{dateStyle:"medium",timeStyle:"short"});e.title=""}
-    else if(p){e.textContent=" · "+(m&&m.b==="live"&&m.s?"Started "+ago(m.s):ago(p));e.title=new Date(p).toLocaleString()}
+    else if(p){e.textContent=" · "+(m&&m.v>=0?vcount(m.v)+" views · ":"")+(m&&m.b==="live"&&m.s?"Started "+ago(m.s):ago(p));e.title=new Date(p).toLocaleString()}
   }
 }
 async function enrich(){
   paint();
   if(!K()&&(!tok||Date.now()>tokExp-60000))return;
-  const stale=m=>!m||m.b===undefined||(m.b!=="none"&&Date.now()-(m.t||0)>6e5);
+  const stale=m=>!m||m.b===undefined||m.v===undefined||Date.now()-(m.t||0)>(m.b!=="none"?6e5:18e5);
   const need=[...$("grid").children].map(c=>c.dataset.id).filter(id=>id&&stale(meta[id]));
   for(let i=0;i<need.length;i+=50){
-    try{const d=await api("videos",{part:"contentDetails,snippet,liveStreamingDetails",id:need.slice(i,i+50).join(",")});
+    try{const d=await api("videos",{part:"contentDetails,snippet,liveStreamingDetails,statistics",id:need.slice(i,i+50).join(",")});
       d.items.forEach(v=>{const l=v.liveStreamingDetails||{};
-        meta[v.id]={d:v.contentDetails.duration,p:v.snippet.publishedAt,b:v.snippet.liveBroadcastContent||"none",s:l.actualStartTime||l.scheduledStartTime||"",t:Date.now()}});
+        meta[v.id]={d:v.contentDetails.duration,p:v.snippet.publishedAt,b:v.snippet.liveBroadcastContent||"none",s:l.actualStartTime||l.scheduledStartTime||"",v:v.statistics&&v.statistics.viewCount!==undefined?+v.statistics.viewCount:-1,t:Date.now()}});
     }catch(e){break}
   }
   const k=Object.keys(meta);if(k.length>1500)k.slice(0,k.length-1500).forEach(x=>delete meta[x]);
@@ -460,9 +462,9 @@ async function trend(v){
   const tc=jget("yt_trend",{}),c=tc[reg];let items;
   if(c&&!v.force&&Date.now()-c.t<108e5)items=c.items;
   else{
-    const d=await api("videos",{part:"snippet,contentDetails,liveStreamingDetails",chart:"mostPopular",regionCode:reg,maxResults:50});
+    const d=await api("videos",{part:"snippet,contentDetails,liveStreamingDetails,statistics",chart:"mostPopular",regionCode:reg,maxResults:50});
     items=d.items.map(x=>{const l=x.liveStreamingDetails||{};
-      meta[x.id]={d:x.contentDetails.duration,p:x.snippet.publishedAt,b:x.snippet.liveBroadcastContent||"none",s:l.actualStartTime||l.scheduledStartTime||"",t:Date.now()};
+      meta[x.id]={d:x.contentDetails.duration,p:x.snippet.publishedAt,b:x.snippet.liveBroadcastContent||"none",s:l.actualStartTime||l.scheduledStartTime||"",v:x.statistics&&x.statistics.viewCount!==undefined?+x.statistics.viewCount:-1,t:Date.now()};
       return{id:x.id,title:x.snippet.title,chan:x.snippet.channelTitle,at:x.snippet.publishedAt}});
     tc[reg]={t:Date.now(),items};ls.set("yt_trend",JSON.stringify(tc));ls.set("yt_meta",JSON.stringify(meta));
   }
