@@ -37,7 +37,7 @@ main{padding:12px;min-width:0}
   width:var(--w);margin-left:calc((100% - var(--sw))/2 - var(--w)/2)}
 #player.big{--pm:max(1000px,calc((100vh - 150px)*16/9))}
 #mbar{display:none}
-#player.mini{position:fixed;right:16px;bottom:16px;left:auto;top:auto;margin:0;width:min(340px,calc(100vw - 32px));z-index:7;background:var(--bg);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#player.mini{position:fixed;right:16px;bottom:16px;left:auto;top:auto;margin:0;width:min(510px,calc(100vw - 32px));z-index:7;background:var(--bg);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 #player.mini>:not(.frame):not(#mbar){display:none!important}
 #player.mini .frame{border-radius:12px 12px 0 0}
 #player.mini #mbar{display:flex;align-items:center;gap:6px;padding:6px 8px}
@@ -173,8 +173,8 @@ async function api(path,params={},method="GET",body){
 }
 
 /* ---------- navigation ---------- */
-function show(v){if(v.type!=="search")$("q").value="";nav=nav.slice(0,ni+1);nav.push(v);ni=nav.length-1;upd();if(v.type==="home")miniOn();render(v,false)}
-function step(d){const n=ni+d;if(n<0||n>=nav.length)return;ni=n;$("q").value=nav[ni].type==="search"?nav[ni].q:"";upd();if(nav[ni].type==="home")miniOn();render(nav[ni],false)}
+function show(v){if(v.type!=="search")$("q").value="";nav=nav.slice(0,ni+1);nav.push(v);ni=nav.length-1;upd();if(v.type==="home"||v.type==="search")miniOn();render(v,false)}
+function step(d){const n=ni+d;if(n<0||n>=nav.length)return;ni=n;$("q").value=nav[ni].type==="search"?nav[ni].q:"";upd();if(nav[ni].type==="home"||nav[ni].type==="search")miniOn();render(nav[ni],false)}
 function miniOn(){const p=$("player");if(p.style.display==="block"){p.classList.add("mini");$("mtitle").textContent=(cur&&cur.title)||""}}
 function miniOff(){$("player").classList.remove("mini")}
 function upd(){$("back").disabled=ni<=0;$("fwd").disabled=ni>=nav.length-1}
@@ -564,7 +564,7 @@ $("share").onclick=async()=>{
 /* ---------- wiring ---------- */
 function go(){
   const q=$("q").value.trim();if(!q)return;
-  const id=videoId(q);if(id){play({id});return}
+  const id=videoId(q);if(id){$("q").value="";play({id});return}
   show({type:"search",q,title:"Search: "+q});
 }
 $("go").onclick=go;
