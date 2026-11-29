@@ -58,7 +58,7 @@ main{padding:12px;min-width:0}
 h2{margin:6px 0;font-size:18px}
 select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:14px;margin:4px 0}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
-.card{background:var(--card);border-radius:10px;overflow:hidden;cursor:pointer}
+.card{display:block;color:inherit;text-decoration:none;background:var(--card);border-radius:10px;overflow:hidden;cursor:pointer}
 .card .th{padding:0;position:relative}
 .card img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block}
 .dur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.82);color:#fff;font-size:12px;font-weight:600;font-style:normal;padding:2px 6px;border-radius:4px}
@@ -193,10 +193,21 @@ async function render(v,more){
   }catch(e){msg("Problem: "+esc(e.message))}
 }
 const meta=jget("yt_meta",{});
+function handoff(v){
+  try{
+    const m=jget("yt_open",{}),now=Date.now();
+    Object.keys(m).forEach(k=>{if(now-m[k].at>6e4)delete m[k]});
+    m[v.id]={id:v.id,title:v.title||"",chan:v.chan||"",cid:v.cid||"",tk:tok,te:tokExp,at:now};
+    ls.set("yt_open",JSON.stringify(m));
+  }catch(e){}
+}
 function card(v){
-  const c=document.createElement("div");c.className="card";c.dataset.id=v.id;c.dataset.at=v.at||"";
+  const c=document.createElement("a");c.className="card";c.href="#v="+v.id;c.dataset.id=v.id;c.dataset.at=v.at||"";
   c.innerHTML='<div class="th"><img loading="lazy" src="https://i.ytimg.com/vi/'+v.id+'/mqdefault.jpg"><i class="dur"></i></div><div><b>'+esc(v.title)+'</b><span>'+esc((v.tag?v.tag+" ":"")+(v.chan||""))+'<em class="dt"></em></span></div>';
-  c.onclick=()=>play(v);return c;
+  c.onmousedown=e=>{if(e.button===1||e.button===2||e.ctrlKey||e.metaKey||e.shiftKey)handoff(v)};
+  c.oncontextmenu=()=>handoff(v);
+  c.onclick=e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.button!==0)return;e.preventDefault();play(v)};
+  return c;
 }
 function dur(iso){
   const m=/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/.exec(iso||"");if(!m)return"";
@@ -506,9 +517,21 @@ $("burger").onclick=()=>document.body.classList.toggle("hide");
 $("plbtn").onclick=()=>{const m=$("pldrop");m.style.display=m.style.display==="block"?"none":"block";if(m.style.display==="block"&&tok&&!plLoaded&&!plists.length)loadPl()};
 $("subq").oninput=side;
 if(innerWidth<800)document.body.classList.add("hide");
+let first=null;
+{
+  const hv=/^#v=([\w-]{11})$/.exec(location.hash),m=jget("yt_open",{}),now=Date.now();
+  Object.keys(m).forEach(k=>{if(now-m[k].at>6e4)delete m[k]});
+  if(hv&&m[hv[1]]){
+    const o=m[hv[1]];first={id:o.id,title:o.title,chan:o.chan,cid:o.cid};
+    if(o.tk&&o.te>now+120000&&!tok){tok=o.tk;tokExp=o.te}
+    delete m[hv[1]];
+  }else if(hv)first={id:hv[1]};
+  ls.set("yt_open",JSON.stringify(m));
+}
 side();
 if(!CID)setup();
 else show({type:"home",title:"Home",passive:true});
+if(first)play(first);
 </script>
 </body>
 </html>
