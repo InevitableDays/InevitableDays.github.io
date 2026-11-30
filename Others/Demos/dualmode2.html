@@ -228,10 +228,11 @@ const pt=()=>pageTok?{pageToken:pageTok}:{};
 const hidden=x=>x.title==="Private video"||x.title==="Deleted video";
 
 async function render(v,more){
-  if(!more){$("grid").innerHTML="";$("ctl").innerHTML="";$("more").style.display="none";pageTok=""}
+  const keepGrid=v.type==="home"&&v.force&&$("grid").children.length;   /* manual refresh: keep the current cards until the fresh feed is ready */
+  if(!more){if(!keepGrid)$("grid").innerHTML="";$("ctl").innerHTML="";$("more").style.display="none";pageTok=""}
   $("vt").textContent=v.title||"";
   if(!ready()){setup();return}
-  msg("Loading…");
+  msg(keepGrid?'<button disabled>↻ Refreshing…</button>':"Loading…");
   try{
     if(v.type==="home"){await feed(v.force,v.passive);v.force=false}
     else if(v.type==="history")hist();
@@ -349,7 +350,7 @@ function paint(){
 async function enrich(){
   paint();
   if(!K()&&(!tok||Date.now()>tokExp-60000))return;
-  const stale=m=>!m||m.b===undefined||m.v===undefined||Date.now()-(m.t||0)>(m.b!=="none"?6e5:18e5);
+  const stale=m=>!m||m.b===undefined||m.v===undefined||Date.now()-(m.t||0)>(m.b!=="none"?6e5:36e5);
   const need=[...$("grid").children].map(c=>c.dataset.id).filter(id=>id&&stale(meta[id]));
   for(let i=0;i<need.length;i+=50){
     try{const d=await api("videos",{part:"contentDetails,snippet,liveStreamingDetails,statistics",id:need.slice(i,i+50).join(",")});
@@ -421,7 +422,7 @@ async function feed(force,passive){
   const view=nav[ni];
   if(!passive&&(force||!fresh||!d.older)){
     const prev=d&&d.older?d:null;   /* previous feed: shown instantly, and reused for channels we skip */
-    if(prev&&Date.now()-prev.t<864e5){msg('<button disabled>↻ Refreshing…</button>');add(mix(prev),"",1);$("more").style.display="none"}
+    if(prev&&Date.now()-prev.t<864e5){msg('<button disabled>↻ Refreshing…</button>');if(!$("grid").children.length)add(mix(prev),"",1);$("more").style.display="none"}
     const chans=K()?lsubs().slice():[];let p="";
     if(!K())do{const x=await api("subscriptions",{part:"snippet",mine:"true",maxResults:50,order:"alphabetical",...(p?{pageToken:p}:{})});
       chans.push(...x.items.map(i=>({id:i.snippet.resourceId.channelId,title:i.snippet.title,thumb:(i.snippet.thumbnails.default||{}).url||""})));
@@ -575,19 +576,32 @@ async function play(v){
 }
 /* ---------- custom player controls (YouTube IFrame API, free, no quota) ---------- */
 const CUSTOM=()=>ls.get("yt_ctl")!=="0";
-let YP=null,YPready=false,YPid="",YPsrc="",ytScript=false,seeking=false,ccOn=false;
+let YP=null,YPready=false,YPid="",YPsrc="",ytScript=false,seeking=false,ccOn=false,posId="",YPpos=0,pc=0;
 $("player").classList.toggle("cc",CUSTOM());
 const tf=t=>{t=Math.floor(t||0);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),z=n=>String(n).padStart(2,"0");return h?h+":"+z(m)+":"+z(t%60):m+":"+z(t%60)};
+/* resume position: last 50 videos, dropped when under 5s in or within 10s of the end */
+const getPos=id=>{const e=jget("yt_pos",{})[id];return e&&e.s>=5?e.s:0};
+function savePos(){
+  if(!YPready||!posId)return;
+  try{const vd=YP.getVideoData();if(!vd||vd.video_id!==posId)return;
+    const t=YP.getCurrentTime(),d=YP.getDuration();if(!d)return;
+    const m=jget("yt_pos",{});
+    if(d-t<=10||t<5)delete m[posId];else m[posId]={s:Math.floor(t),t:Date.now()};
+    Object.keys(m).sort((a,b)=>m[b].t-m[a].t).slice(50).forEach(k=>delete m[k]);
+    ls.set("yt_pos",JSON.stringify(m));
+  }catch(e){}
+}
 function ytLoad(id){
   const q="?autoplay=1&rel=0&playsinline=1&iv_load_policy=3";
-  if(!CUSTOM()){$("frame").src="https://www.youtube-nocookie.com/embed/"+id+q;return}
-  if(YP&&YPready){YP.loadVideoById(id);return}
+  savePos();if(ccOn)ccOff();const pos=getPos(id);posId=id;YPpos=pos;if(pos)toast("Resuming from "+tf(pos));
+  if(!CUSTOM()){$("frame").src="https://www.youtube-nocookie.com/embed/"+id+q+(pos?"&start="+pos:"");return}
+  if(YP&&YPready){YP.loadVideoById({videoId:id,startSeconds:pos});return}
   YPid=id;if(YP)return;
   const mk=()=>{if(YP)return;YPsrc=YPid;
-    $("frame").src="https://www.youtube-nocookie.com/embed/"+YPid+q+"&controls=0&enablejsapi=1"+(/^https?:/.test(location.origin)?"&origin="+encodeURIComponent(location.origin):"");
+    $("frame").src="https://www.youtube-nocookie.com/embed/"+YPid+q+(YPpos?"&start="+YPpos:"")+"&controls=0&enablejsapi=1"+(/^https?:/.test(location.origin)?"&origin="+encodeURIComponent(location.origin):"");
     YP=new YT.Player("frame",{host:"https://www.youtube-nocookie.com",events:{
-      onReady:()=>{YPready=true;if(YPid!==YPsrc)YP.loadVideoById(YPid)},
-      onStateChange:e=>{const on=e.data===1;$("cpp").textContent=$("mpp").textContent=on?"⏸":"▶";if(on)try{YP.setPlaybackRate(+$("cspd").value)}catch(x){}}}})};
+      onReady:()=>{YPready=true;if(YPid!==YPsrc)YP.loadVideoById({videoId:YPid,startSeconds:YPpos})},
+      onStateChange:e=>{if(e.data===2||e.data===0)savePos();const on=e.data===1;$("cpp").textContent=$("mpp").textContent=on?"⏸":"▶";if(on)try{YP.setPlaybackRate(+$("cspd").value)}catch(x){}}}})};
   if(window.YT&&YT.Player)mk();
   else{window.onYouTubeIframeAPIReady=mk;if(!ytScript){ytScript=true;const s=document.createElement("script");s.src="https://www.youtube.com/iframe_api";document.head.appendChild(s)}}
 }
@@ -598,10 +612,24 @@ $("cseek").onchange=()=>{ytc(p=>p.seekTo($("cseek").value/1000*p.getDuration(),t
 $("cvol").oninput=()=>ytc(p=>{p.setVolume(+$("cvol").value);$("cvol").value>0?p.unMute():p.mute();$("cmu").textContent=$("cvol").value>0?"🔊":"🔇"});
 $("cmu").onclick=()=>ytc(p=>{const m=p.isMuted();m?p.unMute():p.mute();$("cmu").textContent=m?"🔊":"🔇"});
 $("cspd").onchange=()=>ytc(p=>p.setPlaybackRate(+$("cspd").value));
-$("ccc").onclick=()=>ytc(p=>{ccOn=!ccOn;ccOn?p.loadModule("captions"):p.unloadModule("captions");$("ccc").className=ccOn?"on":""});
+/* captions: no documented toggle exists, so load the module, wait for the track list, then pick a track (prefers English) */
+function ccOff(){ccOn=false;$("ccc").className="";ytc(p=>{p.setOption("captions","track",{});p.unloadModule("captions")})}
+$("ccc").onclick=()=>{
+  if(!YP||!YPready)return;
+  if(ccOn){ccOff();return}
+  ccOn=true;$("ccc").className="on";const id=posId;let n=0;
+  ytc(p=>p.loadModule("captions"));
+  const pick=()=>{if(!ccOn||posId!==id)return;
+    const tl=ytc(p=>p.getOption("captions","tracklist"))||[];
+    if(tl.length){const t=tl.find(x=>/^en/i.test(x.languageCode))||tl[0];ytc(p=>p.setOption("captions","track",t))}
+    else if(++n<8)setTimeout(pick,500);
+    else{ccOff();toast("No captions available for this video")}};
+  setTimeout(pick,400);
+};
 $("cfs").onclick=()=>{document.fullscreenElement?document.exitFullscreen():$("player").requestFullscreen&&$("player").requestFullscreen()};
 setInterval(()=>{if(seeking||!YPready||$("player").style.display!=="block")return;
-  ytc(p=>{const t=p.getCurrentTime(),d=p.getDuration();$("ctm").textContent=tf(t);$("cdu").textContent=tf(d);if(d)$("cseek").value=t/d*1000})},500);
+  ytc(p=>{const t=p.getCurrentTime(),d=p.getDuration();$("ctm").textContent=tf(t);$("cdu").textContent=tf(d);if(d)$("cseek").value=t/d*1000});if(++pc%10===0)savePos()},500);
+addEventListener("pagehide",savePos);document.addEventListener("visibilitychange",()=>{if(document.hidden)savePos()});
 let cTok="";
 function resetComments(){
   cTok="";$("clist").innerHTML="";$("clist").style.display="none";$("cmore").style.display="none";
@@ -853,7 +881,7 @@ function setSize(big){$("player").classList.toggle("big",big);$("size").textCont
 $("size").onclick=()=>setSize(!$("player").classList.contains("big"));
 setSize(ls.get("yt_big")==="1");
 $("mexp").onclick=()=>{miniOff();scrollTo({top:0,behavior:"smooth"})};
-$("mclose").onclick=()=>{miniOff();if(YP&&YPready)try{YP.stopVideo()}catch(e){}else if(!YP)$("frame").src="about:blank";$("player").style.display="none"};
+$("mclose").onclick=()=>{miniOff();if(YP&&YPready){savePos();try{YP.stopVideo()}catch(e){}}else if(!YP)$("frame").src="about:blank";$("player").style.display="none"};
 $("logo").onclick=()=>show({type:"home",title:"Home"});
 $("burger").onclick=()=>document.body.classList.toggle("hide");
 $("plbtn").onclick=()=>{const m=$("pldrop");m.style.display=m.style.display==="block"?"none":"block";if(m.style.display==="block"&&tok&&!plLoaded&&!plists.length)loadPl()};
