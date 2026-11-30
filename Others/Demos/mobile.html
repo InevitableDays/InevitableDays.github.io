@@ -302,12 +302,14 @@ async function api(path,params={},method="GET",body){
 let inP=false;
 function hpush(){if(!MOB())return;const c=history.state,st={n:ni,p:0};try{c&&typeof c.n==="number"&&!c.p?history.pushState(st,""):history.replaceState(st,"")}catch(e){}inP=false}
 function show(v){
-  if(MOB()){$("q").value="";if(v.type==="search"){closePlayer();$("q").blur()}}
+  if(MOB()){$("q").value="";if(v.type==="search"){if(cur&&nav[ni]&&$("player").style.display==="block")nav[ni].resume=cur;   /* remember the playing video so Back can bring it back */
+    closePlayer();$("q").blur()}}
   else if(v.type!=="search")$("q").value="";
   nav=nav.slice(0,ni+1);nav.push(v);ni=nav.length-1;upd();hpush();
   if(v.type==="home"||(v.type==="search"&&!MOB()))miniOn();render(v,false)}
 function goTo(n){ni=n;const v=nav[n],m=MOB();$("q").value=!m&&v.type==="search"?v.q:"";upd();
-  if(v.type==="home"||(v.type==="search"&&!m))miniOn();else if(v.type==="search")closePlayer();render(v,false)}
+  if(v.type==="home"||(v.type==="search"&&!m))miniOn();else if(v.type==="search")closePlayer();render(v,false);
+  if(m&&v.resume){const r=v.resume;delete v.resume;play(r)}}   /* Back after a search: resume the video that was playing */
 function step(d){const n=ni+d;if(n<0||n>=nav.length)return;goTo(n);if(MOB()){try{history.replaceState({n:ni,p:0},"")}catch(e){}inP=false}}
 addEventListener("popstate",e=>{
   if(!MOB())return;
