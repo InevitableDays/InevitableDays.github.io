@@ -111,6 +111,11 @@ main{padding:12px;min-width:0}
 .qi .qb button{flex:0 0 34px;padding:4px 0;font-size:13px}
 .qi .qb button.qplay{flex:1}
 .qi .qn{font-size:11px;color:var(--mut);padding:4px 7px 0}
+.qi{cursor:grab;user-select:none;-webkit-user-select:none}
+.qi img{-webkit-user-drag:none}
+.qi button{cursor:pointer}
+.qdragging .qi:not(.qdrag){transition:transform .18s ease}
+.qi.qdrag{position:relative;z-index:3;cursor:grabbing;transition:none;box-shadow:0 8px 22px rgba(0,0,0,.55);opacity:.95}
 h2{margin:6px 0;font-size:18px}
 select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:14px;margin:4px 0}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
@@ -616,23 +621,86 @@ const qHas=id=>arr("yt_q").some(x=>x.id===id);
 function qLabel(){const n=arr("yt_q").length,t=n?" ("+n+")":"";$("sidq").textContent="📋 Queue"+t;$("qadd").textContent="☰ Queue"+t;$("mq").textContent="☰"+(n?" "+n:"");if($("qpanel").style.display==="block")qRender()}
 const qIdle=()=>!cur||$("player").style.display!=="block";
 function qPlayMini(v){$("player").classList.add("mini");play(v,true)}   /* start in miniplayer, no scroll */
-function qMove(i,d){const q=arr("yt_q"),j=i+d;if(j<0||j>=q.length)return;[q[i],q[j]]=[q[j],q[i]];jset("yt_q",q);qLabel();if(nav[ni]&&nav[ni].type==="queue"){$("grid").innerHTML="";queueView()}}
+function qReorder(i,t){
+  const q=arr("yt_q");if(i===t||i<0||t<0||i>=q.length||t>=q.length)return;
+  const x=q.splice(i,1)[0];q.splice(t,0,x);jset("yt_q",q);qLabel();
+  if(nav[ni]&&nav[ni].type==="queue"){$("grid").innerHTML="";queueView()}
+}
+function qMove(i,d){qReorder(i,i+d)}
+/* slide animation: remember where each card was, re-render, then glide every card from its old spot to its new one */
+function qRects(){const m={};document.querySelectorAll("#qrow .qi").forEach(c=>{m[c.dataset.id]=c.getBoundingClientRect().left});return m}
+function qFlip(before){
+  const cards=[...document.querySelectorAll("#qrow .qi")],moved=[];
+  cards.forEach(c=>{const b=before[c.dataset.id];if(b===undefined)return;const dx=b-c.getBoundingClientRect().left;if(!dx)return;
+    c.style.transition="none";c.style.transform="translateX("+dx+"px)";moved.push(c)});
+  void $("qrow").offsetWidth;
+  moved.forEach(c=>{c.style.transition="transform .22s ease";c.style.transform="";c.addEventListener("transitionend",()=>{c.style.transition=""},{once:true})});
+}
+/* ◀ ▶ buttons: the strip scrolls by one slot too, so the moved card (and the mouse on its button) stays put and you can keep clicking */
+function qMoveP(i,d){
+  const row=$("qrow"),cs=row.querySelectorAll(".qi");if(cs.length<2)return;
+  const slot=cs[1].getBoundingClientRect().left-cs[0].getBoundingClientRect().left,before=qRects();
+  qMove(i,d);row.scrollLeft+=d*slot;qFlip(before);
+}
+/* press and drag a card with the mouse to reorder; the strip auto-scrolls near its edges */
+let qDragged=false;
+function qDragStart(e,card,i){
+  if(e.button!==0||e.pointerType==="touch"||e.target.closest("button"))return;
+  const row=$("qrow"),cards=[...row.querySelectorAll(".qi")],n=cards.length;if(n<2)return;
+  const slot=cards[1].getBoundingClientRect().left-cards[0].getBoundingClientRect().left;
+  const x0=e.clientX,s0=row.scrollLeft;let x=x0,drag=false,t=i,raf=0;
+  const place=()=>{
+    const tx=x-x0+row.scrollLeft-s0;
+    t=Math.max(0,Math.min(n-1,Math.round(i+tx/slot)));
+    cards.forEach((c,j)=>{
+      if(j===i){c.style.transform="translateX("+tx+"px)";return}
+      const sh=(i<t&&j>i&&j<=t)?-slot:(t<i&&j>=t&&j<i)?slot:0;
+      c.style.transform=sh?"translateX("+sh+"px)":"";
+    });
+  };
+  const tick=()=>{
+    if(!drag)return;
+    const r=row.getBoundingClientRect(),z=70;let v=0;
+    if(x<r.left+z)v=-Math.ceil((r.left+z-x)/6);else if(x>r.right-z)v=Math.ceil((x-(r.right-z))/6);
+    if(v){row.scrollLeft+=v;place()}
+    raf=requestAnimationFrame(tick);
+  };
+  const mv=ev=>{
+    x=ev.clientX;
+    if(!drag){if(Math.abs(x-x0)<6)return;drag=true;try{card.setPointerCapture(ev.pointerId)}catch(_){}card.classList.add("qdrag");row.classList.add("qdragging");raf=requestAnimationFrame(tick)}
+    place();
+  };
+  const end=ev=>{
+    document.removeEventListener("pointermove",mv);document.removeEventListener("pointerup",end);document.removeEventListener("pointercancel",end);
+    cancelAnimationFrame(raf);
+    if(!drag)return;
+    qDragged=true;setTimeout(()=>{qDragged=false},0);
+    try{card.releasePointerCapture(ev.pointerId)}catch(_){}
+    const before=qRects();
+    cards.forEach(c=>{c.style.transform="";c.style.transition=""});
+    card.classList.remove("qdrag");row.classList.remove("qdragging");
+    if(ev.type==="pointercancel")t=i;
+    if(t!==i)qReorder(i,t);
+    qFlip(before);
+  };
+  document.addEventListener("pointermove",mv);document.addEventListener("pointerup",end);document.addEventListener("pointercancel",end);
+}
 function qPlace(){const p=$("player"),pn=$("qpanel");let b=16;if(p.style.display==="block"&&p.classList.contains("mini"))b=innerHeight-p.getBoundingClientRect().top+10;pn.style.bottom=b+"px"}
 function qRender(){
-  const q=arr("yt_q"),row=$("qrow");row.innerHTML="";$("qtitle").textContent="Queue"+(q.length?" ("+q.length+")":"");
+  const q=arr("yt_q"),row=$("qrow"),sl=row.scrollLeft;row.innerHTML="";$("qtitle").textContent="Queue"+(q.length?" ("+q.length+")":"");
   $("qaddcur").style.display=cur&&!qIdle()&&!qHas(cur.id)?"":"none";$("qclr2").style.display=q.length?"":"none";
   q.forEach((v,i)=>{
-    const d=document.createElement("div");d.className="qi";
-    const im=document.createElement("img");im.loading="lazy";im.src="https://i.ytimg.com/vi/"+v.id+"/mqdefault.jpg";im.title="Play now";im.onclick=()=>qPlayMini2(v);
+    const d=document.createElement("div");d.className="qi";d.dataset.id=v.id;d.onpointerdown=e=>qDragStart(e,d,i);d.ondragstart=e=>e.preventDefault();
+    const im=document.createElement("img");im.loading="lazy";im.src="https://i.ytimg.com/vi/"+v.id+"/mqdefault.jpg";im.title="Play now";im.draggable=false;im.onclick=()=>{if(qDragged)return;qPlayMini2(v)};
     const n=document.createElement("div");n.className="qn";n.textContent=i===0?"Up next":"#"+(i+1);
     const t=document.createElement("div");t.className="qt";t.textContent=v.title||"";t.title=v.title||"";
     const c=document.createElement("div");c.className="qc";c.textContent=v.chan||"";
     const b=document.createElement("div");b.className="qb";
     const mk=(tx,ti,f,dis)=>{const x=document.createElement("button");x.textContent=tx;x.title=ti;if(dis)x.disabled=true;x.onclick=e=>{e.stopPropagation();f()};b.appendChild(x);return x};
-    mk("◀","Move earlier",()=>qMove(i,-1),i===0);mk("▶︎ Play","Play now",()=>qPlayMini2(v)).className="qplay";mk("✕","Remove from queue",()=>qDrop(v.id));mk("▶","Move later",()=>qMove(i,1),i===q.length-1);
+    mk("◀","Move earlier",()=>qMoveP(i,-1),i===0);mk("▶︎ Play","Play now",()=>qPlayMini2(v)).className="qplay";mk("✕","Remove from queue",()=>qDrop(v.id));mk("▶","Move later",()=>qMoveP(i,1),i===q.length-1);
     d.append(b,im,n,t,c);row.appendChild(d);
   });
-  qPlace();
+  row.scrollLeft=sl;qPlace();
 }
 function qPlayMini2(v){if(qIdle()||$("player").classList.contains("mini"))qPlayMini(v);else play(v)}
 function qToggle(force){const pn=$("qpanel"),on=force===undefined?pn.style.display!=="block":force;pn.style.display=on?"block":"none";if(on)qRender()}
@@ -749,6 +817,15 @@ $("cyt").onclick=()=>{
   $("frame").src="https://www.youtube-nocookie.com/embed/"+id+"?autoplay=1&rel=0&playsinline=1&iv_load_policy=3"+(t>=2?"&start="+t:"");
 };
 $("cfs").onclick=()=>{document.fullscreenElement?document.exitFullscreen():$("player").requestFullscreen&&$("player").requestFullscreen()};
+/* Enter toggles fullscreen on the custom player, but never while typing or on a focused button/link */
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Enter"||e.repeat||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.defaultPrevented)return;
+  const t=e.target,p=$("player");
+  if(t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName)))return;
+  if(p.style.display!=="block"||!p.classList.contains("cc")||p.classList.contains("mini"))return;
+  if($("sp").style.display==="block")return;
+  e.preventDefault();$("cfs").click();
+});
 setInterval(()=>{if(seeking||!YPready||$("player").style.display!=="block")return;
   ytc(p=>{const t=p.getCurrentTime(),d=p.getDuration();$("ctm").textContent=tf(t);$("cdu").textContent=tf(d);if(d)$("cseek").value=t/d*1000});if(++pc%10===0)savePos()},500);
 addEventListener("pagehide",savePos);document.addEventListener("visibilitychange",()=>{if(document.hidden)savePos()});
