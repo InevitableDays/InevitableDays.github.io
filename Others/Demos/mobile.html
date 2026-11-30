@@ -135,9 +135,8 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 @media(hover:none){.hbtn{opacity:.85}}
 #shelf{grid-column:1/-1;background:var(--card);border-radius:12px;padding:8px}
 #shelf h3{margin:2px 4px 8px;font-size:15px}
-#shelf .sg{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;padding-bottom:4px}
-#shelf .card.sh{flex:0 0 120px;scroll-snap-align:start}
-@media(max-width:800px){#shelf .sg{gap:6px}#shelf .card.sh{flex:0 0 30%}}
+#shelf .sg{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+@media(max-width:800px){#shelf .sg{grid-template-columns:repeat(3,1fr);gap:6px}}
 .card.sh{background:none;border-radius:8px}
 .card.sh img{aspect-ratio:9/16;border-radius:8px}
 .card.sh>div:not(.th){padding:4px 2px 0}
