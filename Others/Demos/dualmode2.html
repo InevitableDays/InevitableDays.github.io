@@ -98,6 +98,18 @@ main{padding:12px;min-width:0}
 #menu{display:none;position:absolute;top:40px;left:90px;background:var(--bg);border:1px solid var(--mut);border-radius:10px;min-width:220px;max-height:260px;overflow-y:auto;z-index:5;padding:4px}
 #menu button{display:block;width:100%;text-align:left;background:none;border-radius:6px;font-weight:500}
 #menu button:hover{background:var(--card)}
+#qpanel{display:none;position:fixed;left:16px;right:16px;bottom:16px;z-index:8;background:var(--bg);border:1px solid var(--mut);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35);padding:8px 10px}
+#qhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#qhead b{flex:1}
+#qrow{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px}
+#qrow:empty::before{content:"Queue is empty. Use ☰+ on a video card, or add the current video.";color:var(--mut);font-size:13px;padding:10px 4px}
+.qi{flex:0 0 190px;background:var(--card);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.qi img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;cursor:pointer;background:#000}
+.qi .qt{font-size:12px;font-weight:600;padding:5px 7px 0;height:34px;overflow:hidden;line-height:1.35}
+.qi .qc{font-size:11px;color:var(--mut);padding:0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qi .qb{display:flex;gap:4px;padding:5px 6px 7px}
+.qi .qb button{flex:1;padding:4px 0;font-size:13px}
+.qi .qn{font-size:11px;color:var(--mut);padding:4px 7px 0}
 h2{margin:6px 0;font-size:18px}
 select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:14px;margin:4px 0}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
@@ -149,7 +161,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 </aside>
 <main>
   <section id="player">
-    <div id="mbar"><span id="mtitle"></span><button id="mpp" title="Play/pause">▶</button><button id="mexp" title="Expand">⤢</button><button id="mclose" title="Close player">✕</button></div>
+    <div id="mbar"><span id="mtitle"></span><button id="mq" title="Show queue">☰</button><button id="mpp" title="Play/pause">▶</button><button id="mexp" title="Expand">⤢</button><button id="mclose" title="Close player">✕</button></div>
     <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
     <div id="cbar"><button id="cpp">▶</button><span id="ctm">0:00</span><input type="range" id="cseek" min="0" max="1000" value="0"><span id="cdu">0:00</span><button id="cmu">🔊</button><input type="range" id="cvol" min="0" max="100" value="100"><select id="cspd" title="Speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="ccc" title="Captions">CC</button><button id="cfs" title="Fullscreen">⛶</button><button id="cyt" title="Use YouTube's own controls for this video (quality, captions)">⚙ YT controls</button></div>
     <div id="ptitle"></div>
@@ -180,6 +192,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
   <div class="r"><button id="spcopy">Copy my Google subscriptions to no-login list</button><button id="spcpl">Copy my Google playlists to no-login list</button><button id="spimp">Import subscriptions.csv</button><button id="spbak">Backup</button><button id="spres">Restore</button><button id="spctl"></button><button id="spout">Google sign-out</button></div>
 </div>
 <input type="file" id="fcsv" accept=".csv,text/csv" hidden><input type="file" id="fjson" accept=".json,application/json" hidden>
+<div id="qpanel"><div id="qhead"><b id="qtitle">Queue</b><button id="qaddcur">＋ Add current video</button><button id="qclr2">Clear</button><button id="qx" title="Close">✕</button></div><div id="qrow"></div></div>
 <div id="toast"></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -599,9 +612,33 @@ async function play(v,auto){
 }
 /* ---------- queue + watch later from cards ---------- */
 const qHas=id=>arr("yt_q").some(x=>x.id===id);
-function qLabel(){const n=arr("yt_q").length;$("sidq").textContent="📋 Queue"+(n?" ("+n+")":"")}
+function qLabel(){const n=arr("yt_q").length,t=n?" ("+n+")":"";$("sidq").textContent="📋 Queue"+t;$("qadd").textContent="☰ Queue"+t;$("mq").textContent="☰"+(n?" "+n:"");if($("qpanel").style.display==="block")qRender()}
+const qIdle=()=>!cur||$("player").style.display!=="block";
+function qPlayMini(v){$("player").classList.add("mini");play(v,true)}   /* start in miniplayer, no scroll */
+function qMove(i,d){const q=arr("yt_q"),j=i+d;if(j<0||j>=q.length)return;[q[i],q[j]]=[q[j],q[i]];jset("yt_q",q);qLabel();if(nav[ni]&&nav[ni].type==="queue"){$("grid").innerHTML="";queueView()}}
+function qPlace(){const p=$("player"),pn=$("qpanel");let b=16;if(p.style.display==="block"&&p.classList.contains("mini"))b=innerHeight-p.getBoundingClientRect().top+10;pn.style.bottom=b+"px"}
+function qRender(){
+  const q=arr("yt_q"),row=$("qrow");row.innerHTML="";$("qtitle").textContent="Queue"+(q.length?" ("+q.length+")":"");
+  $("qaddcur").style.display=cur&&!qIdle()&&!qHas(cur.id)?"":"none";$("qclr2").style.display=q.length?"":"none";
+  q.forEach((v,i)=>{
+    const d=document.createElement("div");d.className="qi";
+    const im=document.createElement("img");im.loading="lazy";im.src="https://i.ytimg.com/vi/"+v.id+"/mqdefault.jpg";im.title="Play now";im.onclick=()=>qPlayMini2(v);
+    const n=document.createElement("div");n.className="qn";n.textContent=i===0?"Up next":"#"+(i+1);
+    const t=document.createElement("div");t.className="qt";t.textContent=v.title||"";t.title=v.title||"";
+    const c=document.createElement("div");c.className="qc";c.textContent=v.chan||"";
+    const b=document.createElement("div");b.className="qb";
+    const mk=(tx,ti,f,dis)=>{const x=document.createElement("button");x.textContent=tx;x.title=ti;if(dis)x.disabled=true;x.onclick=e=>{e.stopPropagation();f()};b.appendChild(x)};
+    mk("◀","Move earlier",()=>qMove(i,-1),i===0);mk("▶","Move later",()=>qMove(i,1),i===q.length-1);mk("▶︎ Play","Play now",()=>qPlayMini2(v));mk("✕","Remove from queue",()=>qDrop(v.id));
+    d.append(im,n,t,c,b);row.appendChild(d);
+  });
+  qPlace();
+}
+function qPlayMini2(v){if(qIdle()||$("player").classList.contains("mini"))qPlayMini(v);else play(v)}
+function qToggle(force){const pn=$("qpanel"),on=force===undefined?pn.style.display!=="block":force;pn.style.display=on?"block":"none";if(on)qRender()}
 function qAdd(v){
   if(!v||!v.id)return;const q=arr("yt_q");
+  if(qIdle()){   /* nothing playing: start this one right away in the miniplayer */
+    toast("Playing in miniplayer");qPlayMini(v);return}
   if(q.some(x=>x.id===v.id)){toast("Already in queue");return}
   q.push({id:v.id,title:v.title||"Video "+v.id,chan:v.chan||"",cid:v.cid||""});jset("yt_q",q.slice(0,200));qLabel();toast("Added to queue ("+q.length+")");
 }
@@ -625,7 +662,13 @@ function laterToggle(v){
   else{h.unshift({id:v.id,title:v.title||"Video "+v.id,chan:v.chan||"",cid:v.cid||""});toast("Saved to Later");LT.add(v.id)}
   ls.set("yt_later",JSON.stringify(h.slice(0,300)));setLater();return !on;
 }
-$("qadd").onclick=()=>cur&&qAdd(cur);
+$("qadd").onclick=()=>qToggle();
+$("mq").onclick=()=>qToggle();
+$("qx").onclick=()=>qToggle(false);
+$("qaddcur").onclick=()=>{if(cur)qAdd(cur);qRender()};
+$("qclr2").onclick=()=>{jset("yt_q",[]);qLabel();if(nav[ni]&&nav[ni].type==="queue"){$("grid").innerHTML="";queueView()}};
+$("qpanel").onclick=e=>e.stopPropagation();
+addEventListener("resize",()=>{if($("qpanel").style.display==="block")qPlace()});
 qLabel();
 
 /* ---------- suggested videos: 2 random picks from the channel's latest 50 ---------- */
@@ -965,6 +1008,7 @@ $("more").onclick=()=>render(nav[ni],true);
 $("acct").onclick=openSP;
 document.addEventListener("click",e=>{
   if(!e.target.closest("#menu,#save"))$("menu").style.display="none";
+  if(!e.target.closest("#qpanel,#qadd,#mq"))$("qpanel").style.display="none";
   if(!e.target.closest("#pldrop,#plbtn"))$("pldrop").style.display="none";
   if(innerWidth<800&&!e.target.closest("#side,#burger"))document.body.classList.add("hide");
 });
