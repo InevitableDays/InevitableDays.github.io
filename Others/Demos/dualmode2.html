@@ -636,11 +636,11 @@ function qFlip(before){
   void $("qrow").offsetWidth;
   moved.forEach(c=>{c.style.transition="transform .22s ease";c.style.transform="";c.addEventListener("transitionend",()=>{c.style.transition=""},{once:true})});
 }
-/* ◀ ▶ buttons: the strip scrolls by one slot too, so the moved card (and the mouse on its button) stays put and you can keep clicking */
+/* ◀ ▶ buttons: swap with the neighbour and glide the cards into place */
 function qMoveP(i,d){
-  const row=$("qrow"),cs=row.querySelectorAll(".qi");if(cs.length<2)return;
-  const slot=cs[1].getBoundingClientRect().left-cs[0].getBoundingClientRect().left,before=qRects();
-  qMove(i,d);row.scrollLeft+=d*slot;qFlip(before);
+  if(document.querySelectorAll("#qrow .qi").length<2)return;
+  const before=qRects();
+  qMove(i,d);qFlip(before);
 }
 /* press and drag a card with the mouse to reorder; the strip auto-scrolls near its edges */
 let qDragged=false;
