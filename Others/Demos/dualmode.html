@@ -86,6 +86,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 .dur:empty{display:none}
 .dt{font-style:normal}
 .hbtn{position:absolute;left:6px;top:6px;padding:3px 7px;font-size:12px;background:rgba(0,0,0,.65);color:#fff;border-radius:6px;opacity:0}
+.xbtn{left:auto;right:6px;padding:3px 8px}
 .card:hover .hbtn{opacity:1}
 @media(hover:none){.hbtn{opacity:.85}}
 .bl{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-top:8px}
@@ -239,7 +240,7 @@ async function render(v,more){
         add(items,d.nextPageToken);
       }
     }else if(v.type==="pl"){
-      if(K()&&v.id.slice(0,2)==="UU")chanCtl(v);
+      if(v.id.slice(0,2)==="UU"){if(K())chanCtl(v);else $("ctl").innerHTML="<span>"+esc(v.title||"Channel")+"</span>";chanStat(v)}
       const d=await api("playlistItems",{part:"snippet",playlistId:v.id,maxResults:v.id.slice(0,2)==="UU"?50:24,...pt()});
       add(d.items.filter(x=>!hidden(x.snippet)).map(x=>({id:x.snippet.resourceId.videoId,title:x.snippet.title,chan:x.snippet.videoOwnerChannelTitle||"",cid:x.snippet.videoOwnerChannelId||""})),d.nextPageToken);
     }
@@ -259,6 +260,15 @@ const blockedSet=()=>new Set(jget("yt_block",[]).map(x=>x.id));
 function blockChan(id,title){
   if(!id)return;const b=jget("yt_block",[]);
   if(!b.some(x=>x.id===id)){b.push({id,title:title||id});ls.set("yt_block",JSON.stringify(b))}
+}
+/* dismiss a video from Home for 7 days */
+const DISDAYS=7;
+function dismissed(){const m=jget("yt_dis",{}),n=Date.now(),s=new Set();Object.keys(m).forEach(k=>{if(n-m[k]<DISDAYS*864e5)s.add(k)});return s}
+function dismissVid(v,el){
+  const m=jget("yt_dis",{}),n=Date.now();
+  Object.keys(m).forEach(k=>{if(n-m[k]>=DISDAYS*864e5)delete m[k]});
+  m[v.id]=n;ls.set("yt_dis",JSON.stringify(m));
+  if(el)el.remove();toast("Hidden from Home for "+DISDAYS+" days");
 }
 function hideChan(v){
   blockChan(v.cid,v.chan);
@@ -289,6 +299,11 @@ function card(v){
     const hb=document.createElement("button");hb.className="hbtn";hb.textContent="🚫";hb.title="Hide "+(v.chan||"this channel")+" from Home";
     hb.onclick=e=>{e.preventDefault();e.stopPropagation();hideChan(v)};
     c.querySelector(".th").appendChild(hb);
+  }
+  if(nav[ni]&&nav[ni].type==="home"){
+    const xb=document.createElement("button");xb.className="hbtn xbtn";xb.textContent="✕";xb.title="Not interested: hide this video for 7 days";
+    xb.onclick=e=>{e.preventDefault();e.stopPropagation();dismissVid(v,c)};
+    c.querySelector(".th").appendChild(xb);
   }
   c.onmousedown=e=>{if(e.button===1||e.button===2||e.ctrlKey||e.metaKey||e.shiftKey)handoff(v)};
   c.oncontextmenu=()=>handoff(v);
@@ -446,7 +461,7 @@ function recSearch(q,items){
 const wpick=(a,n)=>a.map(x=>[Math.pow(Math.random(),1/(x.w||1)),x]).sort((p,q)=>q[0]-p[0]).slice(0,n).map(x=>x[1]);
 function mix(d){
   const played=new Set(jget("yt_hist",[]).map(x=>x.id)),fr=a=>a.filter(v=>!played.has(v.id));
-  const B=blockedSet(),nb=a=>a.filter(v=>!B.has(v.cid));
+  const B=blockedSet(),Dm=dismissed(),nb=a=>a.filter(v=>!B.has(v.cid)&&!Dm.has(v.id));
   const sres=()=>{const o=[];arr("yt_sres").slice(0,SRN).forEach((s,i)=>(s.items||[]).forEach(v=>o.push({...v,tag:"🔎",w:2-i/SRN})));return o};
   const L=nb(jget("yt_likes",[])),D=(jget("yt_disc",null)||{items:[]}).items,H=(jget("yt_wch",null)||{items:[]}).items;
   const P={
@@ -455,7 +470,7 @@ function mix(d){
     d:wpick(nb(fr(D)),14),
     h:wpick(nb(fr(H)),10),
     l:wpick(L.map(v=>({...v,tag:"👍"})),8),
-    w:wpick(jget("yt_later",[]).map(x=>({...x,tag:"⏱"})),6),
+    w:wpick(jget("yt_later",[]).filter(x=>!Dm.has(x.id)).map(x=>({...x,tag:"⏱"})),6),
     q:wpick(nb(fr(sres())),10)   /* random picks from the last 10 searches, watched or not */
   };
   const seen=new Set(),out=[],pat=["s","s","o","s","d","q","h","l","s","o","d","q","h","w"];
@@ -652,6 +667,19 @@ function subBtns(){
   const k=$("subk");k.style.display=K()&&cur&&cur.cid?"":"none";
   if(cur&&cur.cid){k.textContent=isSubK(cur.cid)?"✓ Subscribed":"＋ Subscribe";k.className=isSubK(cur.cid)?"on":""}
   const b=$("sbtn");if(b){const on=isSubK(b.dataset.cid);b.textContent=on?"✓ Subscribed":"＋ Subscribe";b.className=on?"on":""}
+}
+/* subscriber count: fetched only when a channel page is opened (1 API unit), cached 24h */
+async function chanStat(v){
+  const cid="UC"+v.id.slice(2),c=jget("yt_csub",{});let e=c[cid];
+  if(!e||Date.now()-e.t>864e5){
+    try{const d=await api("channels",{part:"statistics",id:cid}),st=d.items&&d.items[0]&&d.items[0].statistics;
+      e={n:st&&!st.hiddenSubscriberCount&&st.subscriberCount!==undefined?+st.subscriberCount:-1,t:Date.now()};c[cid]=e;
+      Object.keys(c).sort((a,b)=>c[b].t-c[a].t).slice(300).forEach(k=>delete c[k]);ls.set("yt_csub",JSON.stringify(c))}
+    catch(x){return}
+  }
+  const f=$("ctl").querySelector("span");
+  if(e.n<0||nav[ni]!==v||!f||f.nextElementSibling&&f.nextElementSibling.className==="subc")return;
+  const sp=document.createElement("span");sp.className="subc";sp.style.color="var(--mut)";sp.textContent=" · "+vcount(e.n)+" subscribers";f.after(sp);
 }
 function chanCtl(v){
   $("ctl").innerHTML='<span>'+esc(v.title||"Channel")+'</span><button id="sbtn"></button>';
