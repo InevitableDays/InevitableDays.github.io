@@ -107,8 +107,9 @@ main{padding:12px;min-width:0}
 .qi img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;cursor:pointer;background:#000}
 .qi .qt{font-size:12px;font-weight:600;padding:5px 7px 0;height:34px;overflow:hidden;line-height:1.35}
 .qi .qc{font-size:11px;color:var(--mut);padding:0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.qi .qb{display:flex;gap:4px;padding:5px 6px 7px}
-.qi .qb button{flex:1;padding:4px 0;font-size:13px}
+.qi .qb{display:flex;gap:4px;padding:6px 6px 5px}
+.qi .qb button{flex:0 0 34px;padding:4px 0;font-size:13px}
+.qi .qb button.qplay{flex:1}
 .qi .qn{font-size:11px;color:var(--mut);padding:4px 7px 0}
 h2{margin:6px 0;font-size:18px}
 select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);background:var(--card);color:var(--fg);font-size:14px;margin:4px 0}
@@ -163,7 +164,7 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
   <section id="player">
     <div id="mbar"><span id="mtitle"></span><button id="mq" title="Show queue">☰</button><button id="mpp" title="Play/pause">▶</button><button id="mexp" title="Expand">⤢</button><button id="mclose" title="Close player">✕</button></div>
     <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
-    <div id="cbar"><button id="cpp">▶</button><span id="ctm">0:00</span><input type="range" id="cseek" min="0" max="1000" value="0"><span id="cdu">0:00</span><button id="cmu">🔊</button><input type="range" id="cvol" min="0" max="100" value="100"><select id="cspd" title="Speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="cfs" title="Fullscreen">⛶</button><button id="cyt" title="Use YouTube's own controls for this video (quality, captions)">⚙ YT controls</button></div>
+    <div id="cbar"><button id="cpp">▶</button><span id="ctm">0:00</span><input type="range" id="cseek" min="0" max="1000" value="0"><span id="cdu">0:00</span><button id="cmu">🔊</button><input type="range" id="cvol" min="0" max="100" value="100"><select id="cspd" title="Speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="cfs" title="Fullscreen">⛶</button><button id="cyt" title="Use YouTube's own controls for this video (quality, captions)">⚙ YT controls</button><button id="dl2" title="Copy link and open downloader" aria-label="Download">⬇</button></div>
     <div id="ptitle"></div>
     <button id="pchan" title="See this channel's videos"></button>
     <div id="acts"><button id="like">👍 Like</button><button id="subk" style="display:none">＋ Subscribe</button><button id="save">＋ Save</button><button id="later">⏱ Later</button><button id="qadd">☰ Queue</button><button id="share">🔗 Share</button><button id="size">⤢ Larger</button><button id="cshow">💬 Comments</button><button id="cwrite">✍ Comment</button><button id="dl" title="Copy link and open downloader" aria-label="Download">⬇</button><div id="menu"></div></div>
@@ -627,9 +628,9 @@ function qRender(){
     const t=document.createElement("div");t.className="qt";t.textContent=v.title||"";t.title=v.title||"";
     const c=document.createElement("div");c.className="qc";c.textContent=v.chan||"";
     const b=document.createElement("div");b.className="qb";
-    const mk=(tx,ti,f,dis)=>{const x=document.createElement("button");x.textContent=tx;x.title=ti;if(dis)x.disabled=true;x.onclick=e=>{e.stopPropagation();f()};b.appendChild(x)};
-    mk("◀","Move earlier",()=>qMove(i,-1),i===0);mk("▶","Move later",()=>qMove(i,1),i===q.length-1);mk("▶︎ Play","Play now",()=>qPlayMini2(v));mk("✕","Remove from queue",()=>qDrop(v.id));
-    d.append(im,n,t,c,b);row.appendChild(d);
+    const mk=(tx,ti,f,dis)=>{const x=document.createElement("button");x.textContent=tx;x.title=ti;if(dis)x.disabled=true;x.onclick=e=>{e.stopPropagation();f()};b.appendChild(x);return x};
+    mk("◀","Move earlier",()=>qMove(i,-1),i===0);mk("▶︎ Play","Play now",()=>qPlayMini2(v)).className="qplay";mk("✕","Remove from queue",()=>qDrop(v.id));mk("▶","Move later",()=>qMove(i,1),i===q.length-1);
+    d.append(b,im,n,t,c);row.appendChild(d);
   });
   qPlace();
 }
@@ -849,14 +850,15 @@ $("share").onclick=async()=>{
   catch(e){const t=document.createElement("textarea");t.value=url;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
   toast("Link copied");
 };
-$("dl").onclick=()=>{
+function dlGo(){
   if(!cur)return;
   const url="https://www.youtube.com/watch?v="+cur.id;
+  /* copy the video link first, while this page still has focus, exactly like the Share button */
+  try{const t=document.createElement("textarea");t.value=url;t.style.position="fixed";t.style.opacity="0";document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}catch(e){}
+  try{navigator.clipboard.writeText(url).catch(()=>{})}catch(e){}
   window.open("https://en1.savefrom.net/1-youtube-video-downloader-22wW/","_blank","noopener");
-  (async()=>{try{await navigator.clipboard.writeText(url)}
-  catch(e){const t=document.createElement("textarea");t.value=url;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
-  })();
-};
+}
+$("dl").onclick=$("dl2").onclick=dlGo;
 
 /* ---------- no-login mode: local subscriptions, playlists, settings panel ---------- */
 const isSubK=id=>lsubs().some(x=>x.id===id);
