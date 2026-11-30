@@ -230,11 +230,11 @@ async function render(v,more){
     }else if(v.type==="trend"){await trend(v)
     }else if(v.type==="search"){
       const key=v.q.toLowerCase(),sc=jget("yt_sc",{});
-      if(!more&&sc[key]&&Date.now()-sc[key].t<216e5)add(sc[key].items,sc[key].next);
+      if(!more&&sc[key]&&Date.now()-sc[key].t<216e5){recSearch(v.q,sc[key].items);add(sc[key].items,sc[key].next)}
       else{
         const d=await api("search",{part:"snippet",type:"video",maxResults:50,q:v.q,...pt()});
         const items=d.items.map(x=>({id:x.id.videoId,title:x.snippet.title,chan:x.snippet.channelTitle,cid:x.snippet.channelId,at:x.snippet.publishedAt}));
-        if(!more){sc[key]={t:Date.now(),items,next:d.nextPageToken||""};
+        if(!more){recSearch(v.q,items);sc[key]={t:Date.now(),items,next:d.nextPageToken||""};
           Object.keys(sc).sort((a,b)=>sc[b].t-sc[a].t).slice(30).forEach(k=>delete sc[k]);ls.set("yt_sc",JSON.stringify(sc))}
         add(items,d.nextPageToken);
       }
@@ -435,10 +435,19 @@ async function feed(force,passive){
   $("ref").onclick=()=>{nav[ni].force=true;nav[ni].passive=false;render(nav[ni])};
   add(mix(d),"",1);$("more").style.display="none";
 }
+/* last 10 search terms and their results: kept separately from the 6h search cache so they never expire and cost no extra quota */
+const SRN=10;
+function recSearch(q,items){
+  q=(q||"").trim();if(!q||!items||!items.length)return;
+  const k=q.toLowerCase(),a=arr("yt_sres").filter(x=>x.k!==k);
+  a.unshift({k,q,t:Date.now(),items:items.filter(x=>x.id).slice(0,50).map(x=>({id:x.id,title:x.title,chan:x.chan,cid:x.cid,at:x.at}))});
+  jset("yt_sres",a.slice(0,SRN));
+}
 const wpick=(a,n)=>a.map(x=>[Math.pow(Math.random(),1/(x.w||1)),x]).sort((p,q)=>q[0]-p[0]).slice(0,n).map(x=>x[1]);
 function mix(d){
   const played=new Set(jget("yt_hist",[]).map(x=>x.id)),fr=a=>a.filter(v=>!played.has(v.id));
   const B=blockedSet(),nb=a=>a.filter(v=>!B.has(v.cid));
+  const sres=()=>{const o=[];arr("yt_sres").slice(0,SRN).forEach((s,i)=>(s.items||[]).forEach(v=>o.push({...v,tag:"🔎",w:2-i/SRN})));return o};
   const L=nb(jget("yt_likes",[])),D=(jget("yt_disc",null)||{items:[]}).items,H=(jget("yt_wch",null)||{items:[]}).items;
   const P={
     s:nb(d.items).map(v=>[Date.parse(v.at)+Math.random()*1.5*864e5,v]).sort((a,b)=>b[0]-a[0]).map(x=>x[1]).slice(0,50),
@@ -446,11 +455,12 @@ function mix(d){
     d:wpick(nb(fr(D)),14),
     h:wpick(nb(fr(H)),10),
     l:wpick(L.map(v=>({...v,tag:"👍"})),8),
-    w:wpick(jget("yt_later",[]).map(x=>({...x,tag:"⏱"})),6)
+    w:wpick(jget("yt_later",[]).map(x=>({...x,tag:"⏱"})),6),
+    q:wpick(nb(fr(sres())),10)   /* random picks from the last 10 searches, watched or not */
   };
-  const seen=new Set(),out=[],pat=["s","s","o","s","d","h","l","s","o","d","h","w"];
+  const seen=new Set(),out=[],pat=["s","s","o","s","d","q","h","l","s","o","d","q","h","w"];
   let g=0;
-  while((P.s.length+P.o.length+P.d.length+P.h.length+P.l.length+P.w.length)&&out.length<80&&g++<500){
+  while((P.s.length+P.o.length+P.d.length+P.h.length+P.l.length+P.w.length+P.q.length)&&out.length<80&&g++<500){
     for(const k of pat){const a=P[k];while(a.length){const v=a.shift();if(!seen.has(v.id)){seen.add(v.id);out.push(v);break}}}
   }
   return out;
@@ -701,7 +711,7 @@ async function copyPlaylists(btn){
   }catch(e){toast("Error: "+e.message)}
   finally{btn.textContent=label;btn.disabled=false}
 }
-const LOCAL=["yt_lsubs","yt_lpl","yt_likes","yt_later","yt_hist","yt_block"];
+const LOCAL=["yt_lsubs","yt_lpl","yt_likes","yt_later","yt_hist","yt_block","yt_sres"];
 $("sp").onclick=e=>{
   const b=e.target.closest("button");if(!b)return;
   if(b.dataset.m){pm=b.dataset.m;spm()}
