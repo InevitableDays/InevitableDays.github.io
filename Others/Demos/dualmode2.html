@@ -782,10 +782,10 @@ function savePos(){
 function ytLoad(id){
   const q="?autoplay=1&rel=0&playsinline=1&iv_load_policy=3";
   $("player").classList.remove("nat");$("cyt").textContent="⚙ YT controls";savePos();const pos=getPos(id);posId=id;YPpos=pos;if(pos)toast("Resuming from "+tf(pos));
-  if(!CUSTOM()){$("frame").src="https://www.youtube-nocookie.com/embed/"+id+q+(pos?"&start="+pos:"");return}
+  if(!CUSTOM()){newFrame();$("frame").src="https://www.youtube-nocookie.com/embed/"+id+q+(pos?"&start="+pos:"");return}
   if(YP&&YPready){YP.loadVideoById({videoId:id,startSeconds:pos});return}
   YPid=id;if(YP)return;
-  const mk=()=>{if(YP)return;YPsrc=YPid;
+  const mk=()=>{if(YP)return;YPsrc=YPid;newFrame();
     $("frame").src="https://www.youtube-nocookie.com/embed/"+YPid+q+(YPpos?"&start="+YPpos:"")+"&controls=0&enablejsapi=1"+(/^https?:/.test(location.origin)?"&origin="+encodeURIComponent(location.origin):"");
     YP=new YT.Player("frame",{host:"https://www.youtube-nocookie.com",events:{
       onReady:()=>{YPready=true;if(YPid!==YPsrc)YP.loadVideoById({videoId:YPid,startSeconds:YPpos})},
@@ -1090,7 +1090,7 @@ function setSize(big){$("player").classList.toggle("big",big);$("size").textCont
 $("size").onclick=()=>setSize(!$("player").classList.contains("big"));
 setSize(ls.get("yt_big")==="1");
 $("mexp").onclick=()=>{miniOff();scrollTo({top:0,behavior:"smooth"})};
-$("mclose").onclick=()=>{miniOff();if(YP&&YPready){savePos();try{YP.stopVideo()}catch(e){}}else if(!YP)$("frame").src="about:blank";$("player").style.display="none"};
+$("mclose").onclick=()=>{miniOff();if(YP&&YPready){savePos();try{YP.stopVideo()}catch(e){}}else if(!YP)newFrame();$("player").style.display="none"};
 $("logo").onclick=()=>show({type:"home",title:"Home"});
 $("burger").onclick=()=>document.body.classList.toggle("hide");
 $("plbtn").onclick=()=>{const m=$("pldrop");m.style.display=m.style.display==="block"?"none":"block";if(m.style.display==="block"&&tok&&!plLoaded&&!plists.length)loadPl()};
