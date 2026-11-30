@@ -299,8 +299,12 @@ async function api(path,params={},method="GET",body){
 
 /* ---------- navigation ---------- */
 /* phone back button (mobile only): every view is a history entry, and a playing video gets its own entry so Back closes the player first */
-let inP=false;
-function hpush(){if(!MOB())return;const c=history.state,st={n:ni,p:0};try{c&&typeof c.n==="number"&&!c.p?history.pushState(st,""):history.replaceState(st,"")}catch(e){}inP=false}
+let inP=false,hi=0;const vids=[];   /* vids[k] = the video behind history entry k; hi = index of the current history entry */
+function hset(o,push){o.i=push?hi+1:hi;try{push?history.pushState(o,""):history.replaceState(o,"");hi=o.i;return true}catch(e){return false}}
+function hpush(){
+  if(!MOB())return;const c=history.state;
+  if(c&&c.p&&$("player").style.display==="block"){hset({n:ni,p:1,k:c.k},true);inP=true;return}   /* video still open: Back returns to the previous view with it */
+  hset({n:ni,p:0},!!(c&&typeof c.n==="number"&&!c.p));inP=false}
 function show(v){
   if(MOB()){$("q").value="";if(v.type==="search"){if(cur&&nav[ni]&&$("player").style.display==="block")nav[ni].resume=cur;   /* remember the playing video so Back can bring it back */
     closePlayer();$("q").blur()}}
@@ -310,12 +314,19 @@ function show(v){
 function goTo(n){ni=n;const v=nav[n],m=MOB();$("q").value=!m&&v.type==="search"?v.q:"";upd();
   if(v.type==="home"||(v.type==="search"&&!m))miniOn();else if(v.type==="search")closePlayer();render(v,false);
   if(m&&v.resume){const r=v.resume;delete v.resume;play(r)}}   /* Back after a search: resume the video that was playing */
-function step(d){const n=ni+d;if(n<0||n>=nav.length)return;goTo(n);if(MOB()){try{history.replaceState({n:ni,p:0},"")}catch(e){}inP=false}}
+function step(d){const n=ni+d;if(n<0||n>=nav.length)return;goTo(n);if(MOB()){hset({n:ni,p:0},false);inP=false}}
 addEventListener("popstate",e=>{
   if(!MOB())return;
-  const st=e.state;
-  if(inP&&!(st&&st.p)){inP=false;if(!document.fullscreenElement)closePlayer()}   /* Back from a video: stop and remove the player */
-  else inP=!!(st&&st.p);
+  const st=e.state,open=$("player").style.display==="block",hasI=st&&typeof st.i==="number",fwd=hasI&&st.i>hi;
+  if(hasI)hi=st.i;
+  if(st&&st.p){
+    if(!open&&!fwd){inP=false;history.back();return}   /* leftover video entry after the player was closed: skip it */
+    inP=true;
+    if(st.n!==ni&&nav[st.n])goTo(st.n);
+    const v=vids[st.k],now=$("player").style.display==="block";if(v&&(!now||!cur||cur.id!==v.id))play(v,false,true);   /* Back/Forward to another video (goTo may have closed the player) */
+    return;
+  }
+  if(inP){inP=false;if(!document.fullscreenElement)closePlayer()}   /* no earlier video: Back closes the player */
   if(st&&typeof st.n==="number"&&st.n!==ni&&nav[st.n])goTo(st.n);
 });
 function miniOn(){const p=$("player");if(p.style.display==="block"){p.classList.add("mini");$("mtitle").textContent=(cur&&cur.title)||""}}
@@ -693,8 +704,8 @@ function videoId(s){
   return m?m[1]:(/^[\w-]{11}$/.test(s)?s:null);
 }
 function setLike(on){$("like").className=on?"on":"";$("like").textContent=on?"👍 Liked":"👍 Like"}
-async function play(v,auto){
-  if(MOB()&&!inP){try{history.pushState({n:ni,p:1},"");inP=true}catch(e){}}
+async function play(v,auto,fromHist){
+  if(MOB()&&!fromHist&&!(inP&&cur&&cur.id===v.id)){const k=vids.push(v)-1;if(hset({n:ni,p:1,k},true))inP=true}
   const keep=auto&&$("player").classList.contains("mini");cur=v;if(keep)$("mtitle").textContent=v.title||"";else miniOff();qDrop(v.id);$("sugl").innerHTML="";$("player").classList.remove("has-sug");$("player").style.display="block";$("menu").style.display="none";
   ytLoad(v.id);
   $("ptitle").textContent=v.title||"";setChan();setLike(false);setLater();resetComments();
@@ -1189,7 +1200,7 @@ function closePlayer(){
   $("ctext").blur();$("cbox").style.display="none";$("menu").style.display="none";$("qpanel").style.display="none";
   resetComments();$("cshow").textContent="💬 Comments";
 }
-$("mclose").onclick=()=>{const w=inP;closePlayer();if(w){inP=false;try{history.back()}catch(e){}}};
+$("mclose").onclick=()=>{const w=MOB()&&inP;closePlayer();if(w){inP=false;try{history.back()}catch(e){}}};   /* leftover video entries are skipped by popstate */
 $("logo").onclick=()=>show({type:"home",title:"Home"});
 $("burger").onclick=()=>document.body.classList.toggle("hide");
 $("plbtn").onclick=()=>{const m=$("pldrop");m.style.display=m.style.display==="block"?"none":"block";if(m.style.display==="block"&&tok&&!plLoaded&&!plists.length)loadPl()};
