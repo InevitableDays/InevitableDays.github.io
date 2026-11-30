@@ -163,10 +163,10 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
   <section id="player">
     <div id="mbar"><span id="mtitle"></span><button id="mq" title="Show queue">☰</button><button id="mpp" title="Play/pause">▶</button><button id="mexp" title="Expand">⤢</button><button id="mclose" title="Close player">✕</button></div>
     <div class="frame"><iframe id="frame" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
-    <div id="cbar"><button id="cpp">▶</button><span id="ctm">0:00</span><input type="range" id="cseek" min="0" max="1000" value="0"><span id="cdu">0:00</span><button id="cmu">🔊</button><input type="range" id="cvol" min="0" max="100" value="100"><select id="cspd" title="Speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="ccc" title="Captions">CC</button><button id="cfs" title="Fullscreen">⛶</button><button id="cyt" title="Use YouTube's own controls for this video (quality, captions)">⚙ YT controls</button></div>
+    <div id="cbar"><button id="cpp">▶</button><span id="ctm">0:00</span><input type="range" id="cseek" min="0" max="1000" value="0"><span id="cdu">0:00</span><button id="cmu">🔊</button><input type="range" id="cvol" min="0" max="100" value="100"><select id="cspd" title="Speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="cfs" title="Fullscreen">⛶</button><button id="cyt" title="Use YouTube's own controls for this video (quality, captions)">⚙ YT controls</button></div>
     <div id="ptitle"></div>
     <button id="pchan" title="See this channel's videos"></button>
-    <div id="acts"><button id="like">👍 Like</button><button id="subk" style="display:none">＋ Subscribe</button><button id="save">＋ Save</button><button id="later">⏱ Later</button><button id="qadd">☰ Queue</button><button id="share">🔗 Share</button><button id="size">⤢ Larger</button><button id="cshow">💬 Comments</button><button id="cwrite">✍ Comment</button><div id="menu"></div></div>
+    <div id="acts"><button id="like">👍 Like</button><button id="subk" style="display:none">＋ Subscribe</button><button id="save">＋ Save</button><button id="later">⏱ Later</button><button id="qadd">☰ Queue</button><button id="share">🔗 Share</button><button id="size">⤢ Larger</button><button id="cshow">💬 Comments</button><button id="cwrite">✍ Comment</button><button id="dl" title="Copy link and open downloader" aria-label="Download">⬇</button><div id="menu"></div></div>
     <div id="cpanel">
       <div id="cbox"><textarea id="ctext" rows="3" placeholder="Add a comment…"></textarea><button id="cpost" class="pri">Post (~50 units)</button> <button id="ccancel">Cancel</button></div>
       <div id="clist"></div>
@@ -695,7 +695,7 @@ $("sugr").onclick=()=>suggest();
 
 /* ---------- custom player controls (YouTube IFrame API, free, no quota) ---------- */
 const CUSTOM=()=>ls.get("yt_ctl")!=="0";
-let YP=null,YPready=false,YPid="",YPsrc="",ytScript=false,seeking=false,ccOn=false,posId="",YPpos=0,pc=0;
+let YP=null,YPready=false,YPid="",YPsrc="",ytScript=false,seeking=false,posId="",YPpos=0,pc=0;
 $("player").classList.toggle("cc",CUSTOM());
 const tf=t=>{t=Math.floor(t||0);const h=Math.floor(t/3600),m=Math.floor(t%3600/60),z=n=>String(n).padStart(2,"0");return h?h+":"+z(m)+":"+z(t%60):m+":"+z(t%60)};
 /* resume position: last 50 videos, dropped when under 5s in or within 10s of the end */
@@ -712,7 +712,7 @@ function savePos(){
 }
 function ytLoad(id){
   const q="?autoplay=1&rel=0&playsinline=1&iv_load_policy=3";
-  $("player").classList.remove("nat");$("cyt").textContent="⚙ YT controls";savePos();if(ccOn)ccOff();const pos=getPos(id);posId=id;YPpos=pos;if(pos)toast("Resuming from "+tf(pos));
+  $("player").classList.remove("nat");$("cyt").textContent="⚙ YT controls";savePos();const pos=getPos(id);posId=id;YPpos=pos;if(pos)toast("Resuming from "+tf(pos));
   if(!CUSTOM()){$("frame").src="https://www.youtube-nocookie.com/embed/"+id+q+(pos?"&start="+pos:"");return}
   if(YP&&YPready){YP.loadVideoById({videoId:id,startSeconds:pos});return}
   YPid=id;if(YP)return;
@@ -731,20 +731,6 @@ $("cseek").onchange=()=>{ytc(p=>p.seekTo($("cseek").value/1000*p.getDuration(),t
 $("cvol").oninput=()=>ytc(p=>{p.setVolume(+$("cvol").value);$("cvol").value>0?p.unMute():p.mute();$("cmu").textContent=$("cvol").value>0?"🔊":"🔇"});
 $("cmu").onclick=()=>ytc(p=>{const m=p.isMuted();m?p.unMute():p.mute();$("cmu").textContent=m?"🔊":"🔇"});
 $("cspd").onchange=()=>ytc(p=>p.setPlaybackRate(+$("cspd").value));
-/* captions: no documented toggle exists, so load the module, wait for the track list, then pick a track (prefers English) */
-function ccOff(){ccOn=false;$("ccc").className="";ytc(p=>{p.setOption("captions","track",{});p.unloadModule("captions")})}
-$("ccc").onclick=()=>{
-  if(!YP||!YPready)return;
-  if(ccOn){ccOff();return}
-  ccOn=true;$("ccc").className="on";const id=posId;let n=0;
-  ytc(p=>p.loadModule("captions"));
-  const pick=()=>{if(!ccOn||posId!==id)return;
-    const tl=ytc(p=>p.getOption("captions","tracklist"))||[];
-    if(tl.length){const t=tl.find(x=>/^en/i.test(x.languageCode))||tl[0];ytc(p=>p.setOption("captions","track",t))}
-    else if(++n<8)setTimeout(pick,500);
-    else{ccOff();toast("Captions did not load, try ⚙ YT controls")}};
-  setTimeout(pick,400);
-};
 /* swap this video to YouTube's own controls (quality menu, captions) at the same time, and back again */
 function newFrame(){
   const old=$("frame"),f=document.createElement("iframe"),box=document.querySelector("#player .frame");
@@ -757,7 +743,7 @@ $("cyt").onclick=()=>{
   let t=0;try{t=Math.floor(YP.getCurrentTime())}catch(e){}
   savePos();const id=posId;
   try{YP.destroy()}catch(e){}
-  YP=null;YPready=false;ccOn=false;$("ccc").className="";
+  YP=null;YPready=false;
   newFrame();$("player").classList.add("nat");$("cyt").textContent="↩ Our controls";
   $("frame").src="https://www.youtube-nocookie.com/embed/"+id+"?autoplay=1&rel=0&playsinline=1&iv_load_policy=3"+(t>=2?"&start="+t:"");
 };
@@ -862,6 +848,14 @@ $("share").onclick=async()=>{
   try{await navigator.clipboard.writeText(url)}
   catch(e){const t=document.createElement("textarea");t.value=url;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
   toast("Link copied");
+};
+$("dl").onclick=()=>{
+  if(!cur)return;
+  const url="https://www.youtube.com/watch?v="+cur.id;
+  window.open("https://en1.savefrom.net/1-youtube-video-downloader-22wW/","_blank","noopener");
+  (async()=>{try{await navigator.clipboard.writeText(url)}
+  catch(e){const t=document.createElement("textarea");t.value=url;document.body.appendChild(t);t.select();document.execCommand("copy");t.remove()}
+  })();
 };
 
 /* ---------- no-login mode: local subscriptions, playlists, settings panel ---------- */
