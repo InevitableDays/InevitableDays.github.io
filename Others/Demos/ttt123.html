@@ -670,8 +670,13 @@ body.umbrals:not(.eirian):not(.draugar) #basin{background:linear-gradient(180deg
         <div class="mGrid">
           <section class="mPanel" aria-label="Teams">
             <h3>1 &middot; Teams</h3>
-            <div class="mLbl">Match</div>
+            <div class="mSeg" id="segPlay" style="flex-shrink:0"><button type="button" id="spB" class="on">Single player</button><button type="button" id="mpB" aria-expanded="false">Multiplayer</button></div>
+            <div class="mLbl" id="lblMatch">Match</div>
             <div class="mSeg" id="segMode"><button type="button" data-v="1">1 v 1</button><button type="button" data-v="2" class="on">2 v 2 &middot; Teammate AI</button></div>
+            <div id="mpBox" hidden style="display:flex;flex-direction:column;gap:12px;flex-shrink:0"><div class="mLbl">Multiplayer</div>
+            <style>#segMp,#mpF{flex-shrink:0}#mpF[hidden],#mpBox[hidden]{display:none!important}#segMp button.on{background:linear-gradient(180deg,#ffd76a,#e39a2b);color:#1c1204;font-weight:700;box-shadow:inset 0 0 0 2px #fff6cf}</style><div class="mSeg" id="segMp"><button type="button" id="mpC">Host co-op</button><button type="button" id="mpV">Host 1v1</button><button type="button" id="mpJ">Join</button></div>
+            <div class="mSeg" id="mpF" hidden><input id="mpI" placeholder="Invite code" aria-label="Invite code" maxlength="5" autocomplete="off" style="flex:1;min-width:0;padding:6px 10px;text-transform:uppercase;background:#0c1216;color:inherit;border:1px solid rgba(110,76,46,.9);border-radius:6px"><button type="button" id="mpG">Connect</button></div>
+            <div id="mpS" role="status" style="font-size:13px;user-select:text">Play with a friend: host a game or join one.</div></div>
             <div class="mLbl">Your race (blue)</div><div class="mCards cmp" id="cardsMy"></div>
             <div class="mLbl" id="lblAlly">Ally race (green)</div><div class="mCards cmp" id="cardsAlly"></div>
             <div class="mLbl">Enemy 1 race (red)</div><div class="mCards cmp" id="cardsFoe"></div>
@@ -13881,11 +13886,10 @@ function exec(team,c){
 const hash=()=>units.reduce((h,u)=>(h*31+Math.round(u.x*100)+Math.round(u.y*100)*7+Math.round(u.hp))|0,nid)+teams.map(t=>t.minerals).join();
 const bar=document.createElement('div');
 bar.style.cssText='position:fixed;left:12px;bottom:12px;z-index:99999;background:#111c;color:#fff;padding:10px;border-radius:8px;font:14px sans-serif;max-width:320px';
-bar.innerHTML='<button id="mpC">Host co-op</button> <button id="mpV">Host 1v1</button> <button id="mpJ">Join</button><div id="mpS">Multiplayer</div>';
-document.body.appendChild(bar);
-const say=t=>{$('mpS').textContent=t;bar.hidden=false;};
+bar.hidden=true;document.body.appendChild(bar);
+const say=t=>{$('mpS').textContent=bar.textContent=t;bar.hidden=!started;};
 let warn='';
-setInterval(()=>{if(started&&!warn)bar.hidden=true;},500);
+setInterval(()=>{if(!started||!warn)bar.hidden=true;},500);
 netStep=dt=>{
   const N=NET;acc+=dt;
   if(!N.init){N.init=true;for(let t=0;t<DL;t++){N.mine[t]=[];send({t,c:[]});}}
@@ -13909,38 +13913,58 @@ const ng=newGame,ps=pickSlot;
 newGame=()=>{ng();if(!live())return;const b=buildings.find(b=>b.team===ME&&b.type==='central');if(b)centerOn(b.tx+2,b.ty+2);
   for(const r of ['eirian','draugar','umbrals'])document.body.classList.toggle(r,raceOf(ME)===r);};
 pickSlot=sl=>{
-  if(!NET)return ps(sl);
+  if(!NET)return multi?say('Host or join a game first, or switch to Single player.'):ps(sl);
   if(!NET.host)return say('Your friend picks the map and starts.');
   if(!NET.conn||!NET.conn.open)return say('Friend not connected yet. Code: '+NET.code);
   if(loadingMap)return;
-  $('optAlly').checked=NET.coop;const seed=Date.now()|0;ps(sl);reset(NET.coop,seed);send({go:{...opts},coop:NET.coop,seed});
+  $('optAlly').checked=NET.coop;if(NET.friend)$(NET.coop?'optAllyR':'optFoe').value=NET.friend;const seed=Date.now()|0;ps(sl);reset(NET.coop,seed);send({go:{...opts},coop:NET.coop,seed});
 };
+const mark=id=>['mpC','mpV','mpJ'].forEach(k=>$(k).classList.toggle('on',k===id));
+const RC=['syndicate','eirian','draugar','umbrals'];
+$('cardsMy').addEventListener('click',()=>{if(NET&&!NET.host){NET.race=$('optMy').value;send({race:NET.race});}});
 function wire(c){
-  NET.conn=c;
-  c.on('open',()=>say(NET.host?'Friend joined! Press Play, choose the map and your spot.':'Connected. Waiting for the host to start.'));
+  NET.conn=c;const mine=NET;
+  c.on('open',()=>{if(NET.host){send({mode:NET.coop});return say('Friend joined! Press Play, choose the map and your spot.');}NET.race=$('optMy').value;send({race:NET.race});});
   c.on('data',m=>{
+    if('mode' in m){$('optAlly').checked=m.mode;syncMenu();      return say('Connected to a '+(m.mode?'co-op':'1v1')+' game. Choose your faction under “Your race”; you will play '+(m.mode?'green':'red')+'. Waiting for the host to start.');}
+    if(m.race){if(NET.host&&RC.includes(m.race)){NET.friend=m.race;$(NET.coop?'optAllyR':'optFoe').value=m.race;syncMenu();say('Friend chose '+RACES[m.race].name+'. Press Play when ready.');}return;}
     if(m.go){const o=m.go;delete o.fps;delete o.scroll;Object.assign(opts,o);
       $('optAlly').checked=m.coop;$('optMy').value=o.myRace;$('optFoe').value=o.foeRace;$('optAllyR').value=o.allyRace;$('optFoe2').value=o.foe2Race;
-      reset(m.coop,m.seed);showPick();ps(o.slot);return;}
+      reset(m.coop,m.seed);showPick();ps(o.slot);$('optMy').value=NET.race;syncMenu();return;}
     NET.their[m.t]=m.c;if(m.ht!==undefined)NET.rh[m.ht]=m.h;
   });
-  c.on('close',()=>{warn='x';say('Connection lost. Reload to play again.');});
+  c.on('close',()=>{if(NET!==mine)return;warn='x';say('Connection lost. Reload to play again.');});
 }
-function peer(id){const p=new Peer(id);p.on('error',e=>{if(e.type==='peer-unavailable'&&NET&&!NET.host){p.destroy();NET=null;return say('No game with that code. Check it and press Join again.');}say('Connection problem: '+e.type+'. Reload and try again.');});return p;}
+const blocked=()=>{NET=null;say('Your browser blocked the multiplayer connection. Open the downloaded file in its own tab, turn off ad or tracking blockers for it, then try again.');return null;};
+function peer(id){let p;try{p=new Peer(id);}catch(e){return blocked();}if(NET)NET.peer=p;p.on('error',e=>{if(e.type==='peer-unavailable'&&NET&&!NET.host){p.destroy();NET=null;return say('No game with that code. Check it and press Join again.');}say('Connection problem: '+e.type+'. Reload and try again.');});return p;}
 function host(coop){
-  if(NET)return;if(!window.Peer)return say('Could not load the connection library.');
-  const code=Math.random().toString(36).slice(2,7).toUpperCase();NET={host:true,coop,code};say('Creating code...');
-  const p=peer('lastearth-'+code);p.on('open',()=>say('Invite code: '+code+' (send it to your friend)'));
+  if(NET)return;mark(coop?'mpC':'mpV');$('mpF').hidden=true;if(!window.Peer)return say('Could not load the connection library.');
+  const code=Math.random().toString(36).slice(2,7).toUpperCase();NET={host:true,coop,code};$('optAlly').checked=coop;syncMenu();say('Creating code...');
+  const p=peer('lastearth-'+code);if(!p)return;p.on('open',()=>say('Invite code: '+code+' (send it to your friend)'));
   p.on('connection',c=>{if(NET.conn)return c.close();wire(c);});
 }
-$('mpC').onclick=()=>host(true);$('mpV').onclick=()=>host(false);
-$('mpJ').onclick=()=>{
-  if(NET||$('mpF'))return;if(!window.Peer)return say('Could not load the connection library.');
-  bar.insertAdjacentHTML('beforeend','<div id="mpF"><input id="mpI" placeholder="Invite code" size="8"> <button id="mpG">Connect</button></div>');
-  $('mpI').onkeydown=e=>e.stopPropagation();
-  $('mpG').onclick=()=>{const code=$('mpI').value.trim().toUpperCase();if(!code||NET)return;NET={host:false};say('Connecting...');$('mpF').remove();
-    const p=peer();p.on('open',()=>wire(p.connect('lastearth-'+code,{reliable:true})));};
+let multi=false;
+const mpView=()=>{
+  const two=$('optAlly').checked,coop=!!(NET&&NET.host&&NET.coop),show=(el,on)=>{el.style.display=on?'':'none';};
+  for(const id of ['lblMatch','segMode','vsBox'])show($(id),!multi);
+  for(const id of ['lblAlly','cardsAlly'])show($(id),!multi&&two);
+  for(const el of [$('cardsFoe').previousElementSibling,$('cardsFoe')])show(el,!multi||coop);
+  for(const id of ['lblFoe2','cardsFoe2'])show($(id),(!multi&&two)||coop);
+  $('mpBox').hidden=!multi;$('spB').classList.toggle('on',!multi);$('mpB').classList.toggle('on',multi);$('mpB').setAttribute('aria-expanded',multi);
 };
+const sm=syncMenu;syncMenu=()=>{sm();mpView();};
+$('mpB').onclick=()=>{multi=true;syncMenu();};
+$('spB').onclick=()=>{
+  multi=false;const n=NET;
+  if(n){NET=null;if(n.peer)n.peer.destroy();HUM=[true,false];ME=0;MS=0;R=Math.random;warn='';}
+  mark();$('mpF').hidden=true;say('Play with a friend: host a game or join one.');syncMenu();
+};
+mpView();
+$('mpC').onclick=()=>host(true);$('mpV').onclick=()=>host(false);
+$('mpJ').onclick=()=>{if(NET)return;mark('mpJ');if(!window.Peer)return say('Could not load the connection library.');$('mpF').hidden=false;$('mpI').focus();};
+$('mpI').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')$('mpG').click();};
+$('mpG').onclick=()=>{const code=$('mpI').value.trim().toUpperCase();if(!code||NET)return;NET={host:false};say('Connecting...');$('mpF').hidden=true;
+  const p=peer('lastearth-g-'+Math.random().toString(36).slice(2,12));if(!p)return;p.on('open',()=>wire(p.connect('lastearth-'+code,{reliable:true})));};
 })();
 })();
 </script>
