@@ -13896,7 +13896,7 @@ netStep=dt=>{
   for(let n=0;acc>=STEP&&n<12&&!over;n++){
     if(N.tick%TL===0){
       const t=N.tick/TL;
-      if(!N.their[t]){acc=Math.min(acc,STEP);if(!N.wait)N.wait=Date.now();else if(Date.now()-N.wait>1500){warn='w';say('Waiting for your friend...');}return;}
+      if(!N.their[t]){acc=Math.min(acc,STEP);if(!N.wait)N.wait=Date.now();else if(warn!=='x'&&Date.now()-N.wait>1500){warn='w';say('Waiting for your friend...');}return;}
       N.wait=0;if(warn==='w')warn='';
       const m={t:t+DL,c:N.q};if(t%30===0){N.h[t]=hash();m.ht=t;m.h=N.h[t];}
       N.mine[t+DL]=N.q;N.q=[];send(m);
@@ -13968,7 +13968,118 @@ $('mpG').onclick=()=>{const code=$('mpI').value.trim().toUpperCase();if(!code||N
 })();
 })();
 </script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+/* Multiplayer relay: replaces PeerJS. Messages travel through a free public MQTT server
+   (no account, no direct link between the two computers needed). Same interface the game used from PeerJS. */
+(function(){
+'use strict';
+const BROKERS=window.LE_BROKERS||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+const enc=new TextEncoder(),dec=new TextDecoder();
+const str=s=>{const b=enc.encode(s);return[b.length>>8,b.length&255,...b];};
+function packet(head,body){const len=[];let n=body.length;do{let d=n%128;n=Math.floor(n/128);len.push(n?d|128:d);}while(n);return new Uint8Array([head,...len,...body]);}
+/* a very small MQTT 3.1.1 client: connect, subscribe, publish, ping */
+function mqtt(url,topic,onReady,onMsg,onDown){
+  let ws,buf=new Uint8Array(0),ping=0,dead=false,ready=false;
+  const down=()=>{if(dead)return;dead=true;ready=false;clearInterval(ping);clearTimeout(limit);try{ws.close();}catch(e){}onDown();};
+  const limit=setTimeout(()=>{if(!ready)down();},8000);
+  try{ws=new WebSocket(url,'mqtt');}catch(e){setTimeout(down,0);return{ready:()=>false,pub(){},end(){}};}
+  ws.binaryType='arraybuffer';
+  ws.onopen=()=>ws.send(packet(0x10,[...str('MQTT'),4,2,0,60,...str('le'+Math.random().toString(36).slice(2,14))]));
+  ws.onerror=ws.onclose=down;
+  ws.onmessage=e=>{
+    const a=new Uint8Array(e.data),all=new Uint8Array(buf.length+a.length);all.set(buf);all.set(a,buf.length);buf=all;
+    for(;;){
+      let len=0,mul=1,i=1;
+      for(;;){if(i>=buf.length)return;const d=buf[i++];len+=(d&127)*mul;mul*=128;if(!(d&128))break;}
+      if(buf.length<i+len)return;
+      const type=buf[0]>>4,body=buf.subarray(i,i+len);buf=buf.slice(i+len);
+      if(type===2){if(body[1])return down();ws.send(packet(0x82,[0,1,...str(topic),0]));}
+      else if(type===9){ready=true;clearTimeout(limit);ping=setInterval(()=>ws.readyState===1&&ws.send(new Uint8Array([0xc0,0])),25000);onReady();}
+      else if(type===3){const tl=body[0]<<8|body[1];let m;try{m=JSON.parse(dec.decode(body.subarray(2+tl)));}catch(x){continue;}onMsg(m);}
+    }
+  };
+  return{ready:()=>ready&&ws.readyState===1,
+    pub(t,m){if(ws.readyState===1)ws.send(packet(0x30,[...str(t),...enc.encode(JSON.stringify(m))]));},
+    end(){dead=true;clearInterval(ping);clearTimeout(limit);try{ws.close();}catch(e){}}};
+}
+const events=o=>{const h={};o.on=(n,f)=>{h[n]=f;};o.emit=(n,a)=>h[n]&&h[n](a);return o;};
+const root=id=>'lastearth-relay/v1/'+id;
+
+window.Peer=function(id){
+  const me=Math.random().toString(36).slice(2,12),peer=events({});
+  let links=[],conn=null,gone=false;
+  /* one ordered, self-repairing channel to the other player */
+  function channel(link,to){
+    const c=events({open:false}),sent=[],got={};
+    let out=0,next=0,heard=Date.now(),moved=Date.now(),timer=0;
+    const raw=m=>link.pub(to,Object.assign({from:me},m));
+    c.send=d=>{const m={n:out++,d};sent[m.n]=m;delete sent[m.n-1500];raw(m);};
+    c.close=()=>{if(!c.open)return;raw({bye:1});c.open=false;clearInterval(timer);};
+    c.lost=()=>{if(!c.open)return;c.open=false;clearInterval(timer);c.emit('close');};
+    c.recv=m=>{
+      if(!c.open)return;heard=Date.now();
+      if(m.bye)return c.lost();
+      if(m.need!==undefined){for(let n=m.need;n<out;n++)if(sent[n])raw(sent[n]);return;}
+      if(m.n===undefined||m.n<next)return;
+      got[m.n]=m.d;
+      while(c.open&&next in got){const d=got[next];delete got[next++];moved=Date.now();c.emit('data',d);}
+    };
+    c.start=()=>{
+      c.open=true;heard=Date.now();
+      // ask for a resend only when nothing new has arrived; the long limit allows for a player who switched tabs
+      timer=setInterval(()=>{raw(Date.now()-moved>900?{need:next}:{});if(Date.now()-heard>90000)c.lost();},1000);
+      c.emit('open');
+    };
+    return c;
+  }
+  function onMsg(link,m){
+    if(!m||typeof m.from!=='string')return;
+    if(m.hello){                                   // host side: a friend is knocking
+      if(conn&&conn.who!==m.from){if(conn.open)return;conn=null;}
+      const to=m.back;
+      link.pub(to,{from:me,welcome:1});
+      if(!conn){conn=channel(link,to);conn.who=m.from;conn.link_=link;peer.emit('connection',conn);conn.start();}
+      return;
+    }
+    if(m.welcome){if(peer.onWelcome)peer.onWelcome(link,m);return;}
+    if(conn&&m.from===conn.who)conn.recv(m);
+  }
+  let failed=0,opened=false;
+  links=BROKERS.map(url=>{
+    const link=mqtt(url,root(id)+(/^lastearth-g-/.test(id)?'/in':'/to/host'),
+      ()=>{if(!gone&&!opened){opened=true;setTimeout(()=>!gone&&peer.emit('open'),1500);}},
+      m=>!gone&&onMsg(link,m),
+      ()=>{
+        if(gone)return;
+        if(conn&&conn.link_===link)conn.lost();
+        if(++failed===BROKERS.length)peer.emit('error',{type:'network'});
+      });
+    return link;
+  });
+  peer.connect=hostId=>{
+    const c=events({open:false}),host=root(hostId)+'/to/host',mine=root(id)+'/in';
+    let knocks=0,timer=0;
+    const knock=()=>{
+      if(++knocks>12){clearInterval(timer);return peer.emit('error',{type:'peer-unavailable'});}
+      links.forEach(l=>l.ready()&&l.pub(host,{from:me,hello:1,back:mine}));
+    };
+    peer.onWelcome=(link,m)=>{
+      if(conn)return;clearInterval(timer);
+      conn=channel(link,host);conn.who=m.from;conn.link_=link;
+      conn.on=c.on;conn.emit=c.emit;
+      Object.defineProperty(c,'open',{get:()=>conn.open});c.send=d=>conn.send(d);c.close=()=>conn.close();
+      conn.start();
+    };
+    setTimeout(()=>{knock();timer=setInterval(knock,1000);},0);
+    peer.stop=()=>clearInterval(timer);
+    return c;
+  };
+  peer.destroy=()=>{if(gone)return;if(conn)conn.close();gone=true;if(peer.stop)peer.stop();setTimeout(()=>links.forEach(l=>l.end()),100);};
+  window.addEventListener('pagehide',()=>peer.destroy());
+  return peer;
+};
+})();
+</script>
 
 <script>
 /* cables, leaves and the electric jump between the bottom frames */
