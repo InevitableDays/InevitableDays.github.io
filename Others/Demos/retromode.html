@@ -6,10 +6,10 @@
 <title>Lite Tube</title>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
-:root{--bg:#fff;--fg:#111;--card:#f3f3f5;--mut:#666;--acc:#e5322d}
+:root{--bg:#0f0f12;--fg:#eee;--card:#1b1b20;--mut:#999;--sbt:#33333b;--sbh:#4a4a54;--acc:#e5322d;color-scheme:dark}
 @media (prefers-color-scheme:dark){:root{--bg:#0f0f12;--fg:#eee;--card:#1b1b20;--mut:#999;--sbt:#33333b;--sbh:#4a4a54}}
 *{box-sizing:border-box}
-@media (prefers-color-scheme:dark){
+@media all{
 #side,.lst,#pldrop{scrollbar-width:thin;scrollbar-color:var(--sbt) transparent}
 #side::-webkit-scrollbar,.lst::-webkit-scrollbar,#pldrop::-webkit-scrollbar{width:8px}
 #side::-webkit-scrollbar-track,.lst::-webkit-scrollbar-track,#pldrop::-webkit-scrollbar-track{background:transparent}
@@ -154,6 +154,9 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 #player.mini{width:510px;max-width:calc(100vw - 32px);margin-left:0}
 #sp{width:340px;max-width:calc(100vw - 24px)}
 }
+input,select,textarea,button{color:var(--fg)}
+input,select,textarea{background-color:var(--card)}
+#cbar input[type=range]{background:none}
 </style>
 </head>
 <body>
