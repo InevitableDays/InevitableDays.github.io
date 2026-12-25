@@ -40,9 +40,9 @@ body.hide #side{display:none}
 summary{cursor:pointer;font-weight:700;padding:8px;color:var(--mut);font-size:13px;text-transform:uppercase}
 .lst{overflow-y:auto}
 main{padding:12px;min-width:0}
-#player{display:none;position:relative;margin:0 0 16px;--pm:1000px;--w:min(var(--pm),calc(100% + var(--sw)));
+#player{display:none;position:relative;margin:0 0 16px;--pm:800px;--w:min(var(--pm),calc(100% + var(--sw)));
   width:var(--w);margin-left:calc((100% - var(--sw))/2 - var(--w)/2)}
-#player.big{--pm:max(1000px,calc((100vh - 150px)*16/9))}
+#player.big{--pm:1280px}
 #mbar{display:none}
 #player.mini{position:fixed;right:16px;bottom:16px;left:auto;top:auto;margin:0;width:min(510px,calc(100vw - 32px));z-index:7;background:var(--bg);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
 #player.mini>:not(.frame):not(#mbar){display:none!important}
@@ -72,7 +72,7 @@ main{padding:12px;min-width:0}
 #sugh button{padding:2px 9px;font-size:13px}
 #sugl{display:flex;flex-wrap:wrap;gap:12px}
 #sugl .card{width:240px}
-@media(min-width:1560px){#player:not(.big) #sug{position:absolute;left:calc(100% + 16px);top:0;width:min(300px,calc((100vw - 1000px)/2 - 40px));margin:0}
+@media(min-width:1560px){#player:not(.big) #sug{position:absolute;left:calc(100% + 16px);top:0;width:min(300px,calc((100vw - 800px)/2 - 40px));margin:0}
 #player:not(.big) #sugl{flex-direction:column;flex-wrap:nowrap}#player:not(.big) #sugl .card{width:100%}}
 #ptitle{margin:10px 0 2px;font-weight:600}
 #pchan{display:none;background:none;padding:2px 0;margin-bottom:6px;color:var(--mut);border-radius:6px}
@@ -149,7 +149,8 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 }
 .frame iframe{top:0;left:0}
 @supports not (width:min(1px,2px)){
-#player{width:100%;margin-left:0}
+#player{width:800px;max-width:100%;margin-left:auto;margin-right:auto}
+#player.big{width:1280px}
 #player.mini{width:510px;max-width:calc(100vw - 32px);margin-left:0}
 #sp{width:340px;max-width:calc(100vw - 24px)}
 }
