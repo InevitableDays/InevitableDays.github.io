@@ -157,6 +157,10 @@ select{padding:8px 12px;border-radius:999px;border:1px solid var(--mut);backgrou
 input,select,textarea,button{color:var(--fg)}
 input,select,textarea{background-color:var(--card)}
 #cbar input[type=range]{background:none}
+/* keep the fullscreen controls above the taskbar on old systems */
+@supports not (aspect-ratio:16/9){
+#player:fullscreen #cbar{padding-bottom:48px}
+}
 </style>
 </head>
 <body>
