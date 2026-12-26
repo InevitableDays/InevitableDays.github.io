@@ -162,6 +162,26 @@ input,select,textarea{background-color:var(--card)}
 @supports not (aspect-ratio:16/9){
 #player:fullscreen #cbar{padding-bottom:48px}
 }
+/* dino mode: 480x360 player, 320x240 miniplayer */
+#player.dino{--pm:480px}
+#player.mini.dino{width:min(320px,calc(100vw - 32px))}
+#player.mini.dino .frame{aspect-ratio:4/3}
+#player.dino.mini #mbar{gap:3px;padding:5px}
+#player.dino.mini #mbar button{padding:3px 6px;font-size:12px}
+/* tighter control bar (normal + dino), Larger is unchanged */
+#player:not(.big) #cbar{gap:3px}
+#player:not(.big) #cbar button{padding:4px 7px;font-size:12px;flex:none;white-space:nowrap}
+#player:not(.big) #cbar select{padding:3px 2px}
+#player:not(.big) #cbar span{flex:none}
+#player:not(.big) #cseek{flex:1 1 0;margin:0}
+#player:not(.big) #cvol{width:48px;min-width:0;margin:0}
+#player.dino #cbar{gap:2px}
+#player.dino #cbar button{padding:3px 5px;font-size:11px}
+#player.dino #cbar select{font-size:11px}
+#player.dino #cbar span{font-size:11px}
+#player.dino #cvol{width:36px}
+@supports not (aspect-ratio:16/9){#player.mini.dino .frame{padding-top:75%}}
+@supports not (width:min(1px,2px)){#player.dino{width:480px}#player.mini.dino{width:320px}}
 </style>
 </head>
 <body>
@@ -192,7 +212,7 @@ input,select,textarea{background-color:var(--card)}
     <div id="cbar"><button id="cpp">Play</button><span id="ctm">0:00</span><input type="range" id="cseek" min="0" max="1000" value="0"><span id="cdu">0:00</span><button id="cmu">Sound</button><input type="range" id="cvol" min="0" max="100" value="100"><select id="cspd" title="Speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select><button id="cfs" title="Fullscreen"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px"><path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9"/></svg></button><button id="cyt" title="Use YouTube's own controls for this video (quality, captions)">YT controls</button><button id="dl2" title="Copy link and open downloader" aria-label="Download">Download</button></div>
     <div id="ptitle"></div>
     <button id="pchan" title="See this channel's videos"></button>
-    <div id="acts"><button id="like">Like</button><button id="subk" style="display:none">Subscribe</button><button id="save">Save</button><button id="later">Later</button><button id="qadd">Queue</button><button id="share">Share</button><button id="size">Larger</button><button id="cshow">Comments</button><button id="cwrite">Comment</button><div id="menu"></div></div>
+    <div id="acts"><button id="like">Like</button><button id="subk" style="display:none">Subscribe</button><button id="save">Save</button><button id="later">Later</button><button id="qadd">Queue</button><button id="share">Share</button><button id="size">Larger</button><button id="dino" title="Small 4:3 player">Dino</button><button id="cshow">Comments</button><button id="cwrite">Comment</button><div id="menu"></div></div>
     <div id="cpanel">
       <div id="cbox"><textarea id="ctext" rows="3" placeholder="Add a comment…"></textarea><button id="cpost" class="pri">Post (~50 units)</button> <button id="ccancel">Cancel</button></div>
       <div id="clist"></div>
@@ -1115,8 +1135,11 @@ document.addEventListener("click",e=>{
 });
 window.addEventListener("blur",()=>setTimeout(()=>{if(document.activeElement===$("frame")){$("menu").style.display="none";$("pldrop").style.display="none"}},0));
 function setSize(big){$("player").classList.toggle("big",big);$("size").textContent=big?"Smaller":"Larger";ls.set("yt_big",big?"1":"0")}
-$("size").onclick=()=>setSize(!$("player").classList.contains("big"));
+function setDino(on){$("player").classList.toggle("dino",on);$("dino").className=on?"on":"";ls.set("yt_dino",on?"1":"0")}
+$("size").onclick=()=>{const big=!$("player").classList.contains("big");if(big)setDino(false);setSize(big)};
+$("dino").onclick=()=>{const on=!$("player").classList.contains("dino");if(on)setSize(false);setDino(on)};
 setSize(ls.get("yt_big")==="1");
+if(ls.get("yt_dino")==="1"){setSize(false);setDino(true)}
 $("mexp").onclick=()=>{miniOff();scrollTo({top:0,behavior:"smooth"})};
 $("mclose").onclick=()=>{miniOff();if(YP&&YPready){savePos();try{YP.stopVideo()}catch(e){}}else if(!YP)newFrame();$("player").style.display="none"};
 $("logo").onclick=()=>show({type:"home",title:"Home"});
