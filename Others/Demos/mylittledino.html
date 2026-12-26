@@ -1146,6 +1146,16 @@ $("logo").onclick=()=>show({type:"home",title:"Home"});
 $("burger").onclick=()=>document.body.classList.toggle("hide");
 $("plbtn").onclick=()=>{const m=$("pldrop");m.style.display=m.style.display==="block"?"none":"block";if(m.style.display==="block"&&tok&&!plLoaded&&!plists.length)loadPl()};
 $("subq").oninput=side;
+/* auto-hide the sidebar 2s after the mouse leaves it (and the Menu button) */
+let sideT=0;
+["side","burger"].forEach(id=>{
+  $(id).addEventListener("pointerenter",()=>clearTimeout(sideT));
+  $(id).addEventListener("pointerleave",e=>{
+    if(e.pointerType!=="mouse")return;
+    clearTimeout(sideT);
+    sideT=setTimeout(()=>{if(document.activeElement!==$("subq"))document.body.classList.add("hide")},2000);
+  });
+});
 if(innerWidth<800)document.body.classList.add("hide");
 let first=null;
 {
