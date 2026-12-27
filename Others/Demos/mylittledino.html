@@ -875,7 +875,7 @@ document.addEventListener("keydown",e=>{
   e.preventDefault();$("cfs").click();
 });
 setInterval(()=>{if(seeking||!YPready||$("player").style.display!=="block")return;
-  ytc(p=>{const t=p.getCurrentTime(),d=p.getDuration();$("ctm").textContent=tf(t);$("cdu").textContent=tf(d);if(d)$("cseek").value=t/d*1000});if(++pc%10===0)savePos()},500);
+  ytc(p=>{const t=p.getCurrentTime(),d=p.getDuration();$("ctm").textContent=tf(t);$("cdu").textContent=tf(d);if(d)$("cseek").value=t/d*1000});if(++pc%3===0)savePos()},2000);
 addEventListener("pagehide",savePos);document.addEventListener("visibilitychange",()=>{if(document.hidden)savePos()});
 let cTok="";
 function resetComments(){
